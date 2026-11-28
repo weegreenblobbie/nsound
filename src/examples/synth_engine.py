@@ -2,12 +2,13 @@
 
 The window writes the Controls, the sound's process reads them and renders the
 sound a chunk at a time with Synth.  Nothing here uses pygame or a sound card.
-Bebot's voices are generated here, the other instruments' rendered notes are
-played by NotePlayer.
+Bebot's, the Granulator's, the Piano's and the real-time instruments' sound is
+generated here, the other instruments' rendered notes are played by NotePlayer.
 """
 
 import dataclasses
 import math
+import typing
 
 import Nsound as ns
 
@@ -36,6 +37,9 @@ CHORDS = (
 )
 
 N_VOICES = max(len(offsets) for _, offsets in CHORDS)
+# The keyboard keys that can sound at once.
+N_KEYS = 16
+LOUDEST_VELOCITY = 127
 
 # The arpeggio's tempo range, in beats per minute.  A beat is a quarter note.
 LOW_TEMPO = 40.0
@@ -65,6 +69,9 @@ SHORTEST_RAMP = 0.002
 # The part of each step a held instrument's arpeggio of one note sounds for, so
 # its repeats are heard.
 ONE_NOTE_GATE = 0.5
+# The notes rendered ahead of being played, from the pad's lowest to C7, those
+# nearest middle C first.
+AHEAD_NOTES = tuple(sorted(range(28, 97), key=lambda note: abs(note - 60)))
 
 # The longest envelope times.
 LONGEST_ATTACK = 2.0
@@ -78,9 +85,66 @@ HIGH_CUTOFF = 12000.0
 MAX_RESONANCE = 0.85
 
 
+@dataclasses.dataclass(frozen=True)
+class Key:
+    """A keyboard key's voice."""
+
+    note: int = 0           # its MIDI note
+    velocity: int = 0       # how hard it was hit, 1 to LOUDEST_VELOCITY
+    held: bool = False      # it is down
+    presses: int = 0        # how many times this voice was pressed
+
+
+class KeyVoices:
+    """Gives each key pressed on a keyboard one of N_KEYS voices.
+
+    A key takes the voice released the longest ago, one never used first, and
+    when every voice is held the one pressed the longest ago.
+    """
+
+    def __init__(self) -> None:
+        """Starts with every voice silent."""
+        self.keys = [Key()] * N_KEYS
+        # When each voice was last pressed or released, counting those.
+        self.changed = [0] * N_KEYS
+        self.changes = 0
+
+    def press(self, note: int, velocity: int) -> None:
+        """Starts note, over again if it is already held."""
+        i = self._held(note)
+
+        if i is None:
+            i = min(
+                range(N_KEYS),
+                key=lambda i: (self.keys[i].held, self.changed[i]))
+
+        self._set(i, Key(note, velocity, True, self.keys[i].presses + 1))
+
+    def release(self, note: int) -> None:
+        """Lets note go, if it is held."""
+        i = self._held(note)
+
+        if i is not None:
+            self._set(i, dataclasses.replace(self.keys[i], held=False))
+
+    def _held(self, note: int) -> typing.Optional[int]:
+        """Returns the voice holding note, or None."""
+        for i, key in enumerate(self.keys):
+            if key.held and key.note == note:
+                return i
+
+        return None
+
+    def _set(self, i: int, key: Key) -> None:
+        """Changes voice i to key."""
+        self.changes += 1
+        self.changed[i] = self.changes
+        self.keys[i] = key
+
+
 @dataclasses.dataclass
 class Controls:
-    """What the player has set, all numbers so processes can share them."""
+    """What the player has set, as numbers so processes can share them."""
 
     y: float = 0.0          # 0 bottom to 1 top, the root note
     held: bool = False      # the mouse button is down on the pad
@@ -94,7 +158,7 @@ class Controls:
     level2: float = 1.0
     level3: float = 1.0
     level4: float = 1.0
-    instrument: int = 0     # index into instruments.INSTRUMENTS
+    instrument: int = instruments.BEBOT   # index into instruments.INSTRUMENTS
     param1: float = 0.0     # the instrument's own controls' values, Bebot's
                             # first is its brightness, 0 to 1
     param2: float = 0.0
@@ -113,6 +177,14 @@ class Controls:
     chorus_rate: float = 0.8      # swings a second,
     chorus_mix: float = 1.0       # volume, 0 to 1,
     chorus_width: float = 0.5     # and spread between the sides, 0 to 1
+    per_key: bool = True    # each key has its own arpeggio, else all of them
+                            # make one
+    lock_beat: bool = False  # those arpeggios share one beat
+    # The voices' MIDI notes in place of the pad's and the chord's, in a key's
+    # or the keys' arpeggio's Controls, which the processes don't share.
+    notes: tuple = ()
+    # The keyboard's N_KEYS voices.  The last field, see to_list().
+    keys: tuple = (Key(),) * N_KEYS
 
     def levels(self) -> tuple:
         """Returns the chord notes' volumes, from the root up."""
@@ -123,16 +195,57 @@ class Controls:
         return (
             self.param1, self.param2, self.param3, self.param4)
 
+    def for_key(self, key: Key) -> "Controls":
+        """Returns a key's Controls: its note with the chord above it, held and
+        presses in place of the mouse's, the note levels scaled by its velocity,
+        and the arpeggio only if each key has its own.
+        """
+        gain = velocity_gain(key.velocity)
+        highest = instruments.INSTRUMENTS[self.instrument].highest_note
+        notes = tuple(
+            min(key.note + offset, highest)
+            for offset in CHORDS[self.chord][1])
+
+        return dataclasses.replace(
+            self, notes=notes, held=key.held, presses=key.presses,
+            arpeggio=self.arpeggio and self.per_key,
+            level1=self.level1 * gain,
+            level2=self.level2 * gain, level3=self.level3 * gain,
+            level4=self.level4 * gain)
+
     def to_list(self) -> list:
-        """Returns the fields as floats, in order."""
-        return [float(value) for value in dataclasses.astuple(self)]
+        """Returns the fields before notes as floats, in order, then each
+        key's.
+        """
+        *fields, _, _ = dataclasses.fields(self)
+        values = [getattr(self, field.name) for field in fields]
+
+        for key in self.keys:
+            values += dataclasses.astuple(key)
+
+        return [float(value) for value in values]
 
     @classmethod
     def from_list(cls, values: list) -> "Controls":
         """Returns the Controls to_list() made values from."""
-        return cls(*[
-            field.type(value)
-            for field, value in zip(dataclasses.fields(cls), values)])
+        def typed(kind: type, values: list) -> list:
+            """Returns values as the types of kind's fields."""
+            return [
+                field.type(value)
+                for field, value in zip(dataclasses.fields(kind), values)]
+
+        n_fields = len(dataclasses.fields(cls)) - 2
+        width = len(dataclasses.fields(Key))
+        keys = tuple(
+            Key(*typed(Key, values[start:start + width]))
+            for start in range(n_fields, len(values), width))
+
+        return cls(*typed(cls, values[:n_fields]), keys=keys)
+
+
+def velocity_gain(velocity: int) -> float:
+    """Returns a key's volume, 0 to 1, curved so soft playing is heard."""
+    return (velocity / LOUDEST_VELOCITY) ** 0.5
 
 
 def note_frequency(note: float) -> float:
@@ -165,6 +278,33 @@ def root_note(
         return float(max(inside[0], min(round(note), inside[-1])))
 
     return note
+
+
+@dataclasses.dataclass(frozen=True)
+class VoiceNote:
+    """The note a voice is asked to play."""
+
+    pitch: float        # its MIDI note, between semitones when not snapping
+    semitone: int       # the whole semitone a rendered instrument renders
+
+
+def voice_notes(controls: Controls) -> list:
+    """Returns each voice's VoiceNote, at most N_VOICES: those of the
+    Controls' notes, or without them the chord's from the pad's root up.
+    """
+    if controls.notes:
+        return [VoiceNote(float(note), note) for note in controls.notes]
+
+    root = root_note(controls.y, controls.snap, controls.instrument)
+    # A chord's semitones keep their intervals above the root's, which stays on
+    # the pad.
+    semitone = int(root_note(controls.y, True, controls.instrument))
+    highest = instruments.INSTRUMENTS[controls.instrument].highest_note
+
+    return [
+        VoiceNote(
+            min(root + offset, highest), min(semitone + offset, highest))
+        for offset in CHORDS[controls.chord][1]]
 
 
 def mix(low: float, high: float, amount: float) -> float:
@@ -413,6 +553,36 @@ class Playing:
             and self.position >= self.note.channels[0].getLength())
 
 
+def note_keys(controls: Controls, semitones: list) -> list:
+    """Returns the NoteKey of each semitone's rendered note."""
+    spec = instruments.INSTRUMENTS[controls.instrument]
+    n_samples = 0
+
+    if not spec.held:
+        beats = NOTE_VALUES[controls.note_value][1]
+        n_samples = round(beats * 60.0 / controls.tempo * SR)
+
+    return [
+        instruments.NoteKey(
+            controls.instrument, semitone, n_samples, controls.values(),
+            controls.normalize)
+        for semitone in semitones]
+
+
+def keys_ahead(controls: Controls) -> list:
+    """Returns the NoteKeys of the AHEAD_NOTES the instrument can play as the
+    Controls have it, none for an instrument that doesn't render whole notes.
+    """
+    spec = instruments.INSTRUMENTS[controls.instrument]
+
+    if not spec.render or spec.granular or spec.oscillator or spec.realtime:
+        return []
+
+    return note_keys(
+        controls,
+        [note for note in AHEAD_NOTES if note <= spec.highest_note])
+
+
 class NotePlayer:
     """Plays rendered notes for the chord or arpeggio the Controls ask for.
 
@@ -445,11 +615,8 @@ class NotePlayer:
         """Returns the left and right sound of the chunk's parts."""
         spec = instruments.INSTRUMENTS[controls.instrument]
         held = spec.held
-        offsets = CHORDS[controls.chord][1]
-        keys = self._keys(controls)
-        # Each position's MIDI pitch, between semitones when not snapping.
-        root = root_note(controls.y, controls.snap, controls.instrument)
-        pitches = [root + offset for offset in offsets]
+        notes = voice_notes(controls)
+        keys = note_keys(controls, [note.semitone for note in notes])
 
         # Every note of the chord is asked for, ready for the arpeggio.
         if sounding:
@@ -460,12 +627,12 @@ class NotePlayer:
 
         for length, targets, step in parts:
             for i in range(N_VOICES):
-                wanted = (sounding and i < len(offsets)
-                    and (not controls.arpeggio or step % len(offsets) == i))
+                wanted = (sounding and i < len(notes)
+                    and (not controls.arpeggio or step % len(notes) == i))
 
                 if wanted:
                     self._trigger(
-                        i, keys[i], pitches[i], step, targets[i], controls,
+                        i, keys[i], notes[i].pitch, step, targets[i], controls,
                         held)
 
                 self._start_waiting(i, controls)
@@ -481,32 +648,15 @@ class NotePlayer:
 
                 # A held note glides with the mouse when not snapping, even
                 # while the note nearer its new pitch is being rendered.
-                if (held and sounding and i < len(offsets)
+                if (held and sounding and i < len(notes)
                         and not controls.snap):
-                    note.bend(pitches[i])
+                    note.bend(notes[i].pitch)
 
 
             for side, part in zip(total, self._mix(length)):
                 side << part
 
         return total
-
-    def _keys(self, controls: Controls) -> list:
-        """Returns the keys of the chord's notes."""
-        spec = instruments.INSTRUMENTS[controls.instrument]
-        root = int(root_note(controls.y, True, controls.instrument))
-
-        n_samples = 0
-
-        if not spec.held:
-            beats = NOTE_VALUES[controls.note_value][1]
-            n_samples = round(beats * 60.0 / controls.tempo * SR)
-
-        return [
-            instruments.NoteKey(
-                controls.instrument, root + offset, n_samples,
-                controls.values(), controls.normalize)
-            for offset in CHORDS[controls.chord][1]]
 
     def _trigger(
         self, i: int, key: instruments.NoteKey, pitch: float, step: int,
@@ -619,6 +769,58 @@ class NotePlayer:
         return total
 
 
+def beat_steps(
+    position: float, controls: Controls, n_samples: int, gate: float
+) -> tuple:
+    """Splits n_samples, starting position note values into the beat, where a
+    step of the note value starts, and where its first gate part ends.
+
+    Returns each part's (length, step number, whether it is in the gate), and
+    the position after them.
+    """
+    beats = NOTE_VALUES[controls.note_value][1]
+    steps_per_sample = controls.tempo / 60.0 / beats / SR
+
+    parts = []
+
+    while n_samples:
+        # The small numbers keep a rounding error from delaying a step.
+        step = int(position + 1e-6)
+        on = position < step + gate - 1e-6
+        end = step + (gate if on else 1.0)
+        to_end = (end - position) / steps_per_sample
+        length = min(n_samples, math.ceil(to_end - 1e-3))
+
+        parts.append((length, step, on))
+
+        position += length * steps_per_sample
+        n_samples -= length
+
+    return parts, position
+
+
+class Limiter:
+    """Turns a sound down where it would pass full scale."""
+
+    def __init__(self) -> None:
+        """Starts at full volume."""
+        self.level = 1.0
+
+    def process(self, *sides: ns.Buffer) -> list:
+        """Returns the next chunk of each side, all turned down alike."""
+        loudest = max(side.getAbs().getMax() for side in sides)
+        limit = min(1.0, 1.0 / loudest) if loudest else 1.0
+        seconds = sides[0].getLength() / SR
+
+        # Down at once, back up over about half a second.
+        start = min(limit, self.level)
+        end = min(limit, start + 2.0 * seconds)
+        volume = ns.Generator(SR).drawLine(seconds, start, end)
+        self.level = end
+
+        return [side * volume for side in sides]
+
+
 class GrainPlayer:
     """Plays the Granulator: a stream of grains for each of the chord's notes.
 
@@ -641,8 +843,8 @@ class GrainPlayer:
         self.newest = [None] * N_VOICES
         self.gains = [0.0] * N_VOICES
         self.pitches = [0.0] * N_VOICES
-        # The volume that keeps lined up grains within full scale.
-        self.limit = 1.0
+        # Keeps lined up grains, which add up, within full scale.
+        self.limiter = Limiter()
 
     def is_silent(self) -> bool:
         """Returns True when no grain is left to play."""
@@ -655,12 +857,9 @@ class GrainPlayer:
     ) -> ns.Buffer:
         """Returns the sound of the chunk's parts."""
         if sounding:
-            root = root_note(
-                controls.y, controls.snap, controls.instrument)
-
             # The pitches are kept for the release.
-            for i, offset in enumerate(CHORDS[controls.chord][1]):
-                self.pitches[i] = root + offset
+            for i, note in enumerate(voice_notes(controls)):
+                self.pitches[i] = note.pitch
 
         total = ns.Buffer()
 
@@ -685,7 +884,7 @@ class GrainPlayer:
 
             total << part
 
-        return self._limited(total)
+        return self.limiter.process(total)[0]
 
     def _voice(self, i: int, controls: Controls, length: int) -> ns.Buffer:
         """Returns position i's next length samples."""
@@ -747,23 +946,6 @@ class GrainPlayer:
             self.mixed[i] = self.mixed[i].subbuffer(self.played[i])
             self.played[i] = 0
 
-    def _limited(self, sound: ns.Buffer) -> ns.Buffer:
-        """Returns sound turned down where it would pass full scale: grains
-        lined up with each other add up.
-        """
-        loudest = sound.getAbs().getMax()
-        limit = min(1.0, 1.0 / loudest) if loudest else 1.0
-
-        # Down at once, back up over about half a second.
-        start = min(limit, self.limit)
-        end = min(limit, start + 2.0 * sound.getLength() / SR)
-        sound *= ns.Generator(SR).drawLine(
-            sound.getLength() / SR, start, end)
-        self.limit = end
-
-        return sound
-
-
 class OscillatorPlayer:
     """Plays the Piano: an oscillator for each of the chord's notes."""
 
@@ -789,8 +971,7 @@ class OscillatorPlayer:
         self, controls: Controls, parts: list, sounding: bool
     ) -> ns.Buffer:
         """Returns the sound of the chunk's parts."""
-        offsets = CHORDS[controls.chord][1]
-        root = root_note(controls.y, controls.snap, controls.instrument)
+        notes = voice_notes(controls)
         wave, harmonics = (round(value) for value in controls.values()[:2])
         n_samples = sum(length for length, _, _ in parts)
         total = ns.Buffer.zeros(n_samples)
@@ -808,8 +989,8 @@ class OscillatorPlayer:
             # After the release the notes keep their pitch while they fade.
             frequency = self.frequencies[i]
 
-            if sounding and i < len(offsets):
-                frequency = note_frequency(root + offsets[i])
+            if sounding and i < len(notes):
+                frequency = note_frequency(notes[i].pitch)
 
             # A silent note starts on its pitch, it doesn't glide to it.
             start = self.frequencies[i] if self.gains[i] else frequency
@@ -830,6 +1011,92 @@ class OscillatorPlayer:
             total += sound * volumes
             self.gains[i] = gain
             self.frequencies[i] = frequency
+
+        return total
+
+
+class RealtimePlayer:
+    """Plays a real-time instrument: one for each of the chord's notes.
+
+    A note starts at the press and at each arpeggio step, and is let go when
+    the mouse is or the arpeggio moves on.  It rings out through its release.
+    """
+
+    def __init__(self) -> None:
+        """Creates every real-time instrument's notes, silent."""
+        self.voices = {
+            i: [spec.realtime(SR) for _ in range(N_VOICES)]
+            for i, spec in enumerate(instruments.INSTRUMENTS)
+            if spec.realtime}
+        self.lines = ns.Generator(SR)
+        # The instrument playing, None before the first.
+        self.instrument = None
+        self.clear()
+
+    def clear(self) -> None:
+        """Stops every note."""
+        for voices in self.voices.values():
+            for voice in voices:
+                voice.reset()
+
+        # What started each position's note, None once it is let go, and its
+        # volume.
+        self.triggers = [None] * N_VOICES
+        self.gains = [0.0] * N_VOICES
+
+    def is_silent(self) -> bool:
+        """Returns True when every note has ended."""
+        return all(
+            voice.isSilent()
+            for voices in self.voices.values()
+            for voice in voices)
+
+    def render(
+        self, controls: Controls, parts: list, sounding: bool
+    ) -> ns.Buffer:
+        """Returns the sound of the chunk's parts."""
+        if controls.instrument != self.instrument:
+            self.clear()
+            self.instrument = controls.instrument
+
+        notes = voice_notes(controls)
+        total = ns.Buffer.zeros(sum(length for length, _, _ in parts))
+
+        for i, voice in enumerate(self.voices[controls.instrument]):
+            sound = ns.Buffer()
+
+            for length, targets, step in parts:
+                # An arpeggio's silent positions are those between its notes.
+                wanted = (sounding and i < len(notes)
+                    and (not controls.arpeggio or targets[i] > 0.0))
+                gain = self.gains[i]
+
+                if wanted:
+                    frequency = note_frequency(notes[i].pitch)
+                    trigger = (step, controls.presses)
+
+                    if trigger != self.triggers[i]:
+                        # A new note starts at its volume, to keep its attack.
+                        if voice.isSilent():
+                            gain = targets[i]
+
+                        voice.noteOn(frequency)
+                        self.triggers[i] = trigger
+                    else:
+                        voice.setFrequency(frequency)
+
+                    self.gains[i] = approach(
+                        gain, targets[i], length / SR / ATTACK_SECONDS)
+
+                elif self.triggers[i]:
+                    # The note keeps its pitch and volume while it releases.
+                    voice.noteOff()
+                    self.triggers[i] = None
+
+                volumes = self.lines.drawLine(length / SR, gain, self.gains[i])
+                sound << voice.generate(length) * volumes
+
+            total += sound
 
         return total
 
@@ -856,23 +1123,24 @@ def stereo(left: ns.Buffer, right: ns.Buffer) -> ns.AudioStream:
     return sound
 
 
-class Synth:
-    """Plays the chord or arpeggio the Controls ask for.
+class Part:
+    """Plays the chord or arpeggio of one root, held and let go as one: the
+    mouse's or a key's.
 
     Every change is ramped across a chunk or longer, so it doesn't click.
     """
 
-    def __init__(self, notes: instruments.NoteCache = None) -> None:
+    def __init__(self, notes: instruments.NoteCache) -> None:
         """Creates the voices, silent.
 
-        notes renders the other instruments' notes, by default at once.
+        notes renders the other instruments' notes.
         """
         self.lines = ns.Generator(SR)
         self.voices = [Voice() for _ in range(N_VOICES)]
-        self.player = NotePlayer(notes or instruments.NoteCache())
+        self.player = NotePlayer(notes)
         self.granulator = GrainPlayer()
         self.oscillators = OscillatorPlayer()
-        self.chorus = synth_chorus.Chorus()
+        self.realtime = RealtimePlayer()
 
         self.low_pass = ns.FilterLowPassIIR(SR, 6, 80, 0.00)
         self.low_pass.setRealtime(True)
@@ -894,19 +1162,23 @@ class Synth:
         self.step = None
         self.targets = [0.0] * N_VOICES
 
-        # The low pass filter of each side, and where the last chunk's cutoff
-        # ended, None while the filter is off.
-        self.filters = None
-        self.cutoff = None
+    def is_asked(self, held: bool, presses: int) -> bool:
+        """Returns True while held, or when pressed since the last render."""
+        return held or presses != self.presses
 
     def is_silent(self) -> bool:
         """Returns True when every note has ended."""
         return (not any(self.gains) and self.player.is_silent()
             and self.granulator.is_silent() and self.oscillators.is_silent()
-            and self.chorus.is_silent())
+            and self.realtime.is_silent())
 
-    def render(self, controls: Controls, duration: float) -> ns.AudioStream:
-        """Returns the next duration seconds of sound, in stereo."""
+    def render(
+        self, controls: Controls, duration: float, parts: list = None
+    ) -> tuple:
+        """Returns the left and right sides of the next duration seconds.
+
+        parts, while held, are the chunk's in place of _parts().
+        """
         pressed = controls.presses != self.presses
         self.presses = controls.presses
 
@@ -930,7 +1202,7 @@ class Synth:
         # A held instrument's notes go on while the envelope releases.
         if held and not sounding and not self.envelope.finished():
             parts = [(n_samples, self.targets, None)]
-        else:
+        elif parts is None:
             parts = self._parts(controls, sounding, n_samples)
 
         if sounding:
@@ -940,7 +1212,7 @@ class Synth:
         if controls.instrument != instruments.BEBOT:
             self.gains = [0.0] * N_VOICES
 
-        if spec.granular or spec.oscillator:
+        if spec.granular or spec.oscillator or spec.realtime:
             self.player.clear()
 
         if not spec.granular:
@@ -948,6 +1220,9 @@ class Synth:
 
         if not spec.oscillator:
             self.oscillators.clear()
+
+        if not spec.realtime:
+            self.realtime.clear()
 
         if controls.instrument == instruments.BEBOT:
             self.player.clear()
@@ -961,12 +1236,15 @@ class Synth:
         elif spec.oscillator:
             left = 0.333 * self.oscillators.render(controls, parts, sounding)
             right = left * 1.0
+        elif spec.realtime:
+            left = 0.333 * self.realtime.render(controls, parts, sounding)
+            right = left * 1.0
         else:
             left, right = self.player.render(controls, parts, sounding)
             left, right = 0.333 * left, 0.333 * right
 
-        # Struck notes have their own envelopes.
-        if held:
+        # Struck notes and real-time instruments have their own envelopes.
+        if held and not spec.realtime:
             volume = self._envelope_line(controls, parts, pressed, sounding)
             left, right = left * volume, right * volume
 
@@ -976,12 +1254,7 @@ class Synth:
                 self.granulator.clear()
                 self.oscillators.clear()
 
-        left, right = self._filter(controls, left, right)
-
-        return stereo(*self.chorus.process(
-            left, right, controls.chorus, controls.chorus_voices,
-            controls.chorus_detune, controls.chorus_rate,
-            controls.chorus_mix, controls.chorus_width))
+        return left, right
 
     def _envelope_line(
         self, controls: Controls, parts: list, pressed: bool, sounding: bool
@@ -998,38 +1271,6 @@ class Synth:
             line << self.envelope.read(length)
 
         return line
-
-    def _filter(
-        self, controls: Controls, left: ns.Buffer, right: ns.Buffer
-    ) -> tuple:
-        """Returns the two sides through the low pass filter, if it is on."""
-        if controls.cutoff >= HIGH_CUTOFF and controls.resonance == 0.0:
-            self.filters = None
-            return left, right
-
-        if self.filters is None:
-            self.filters = [
-                ns.FilterLowPassMoogVcf(
-                    SR, controls.cutoff, controls.resonance)
-                for _ in range(2)]
-            self.cutoff = controls.cutoff
-
-        cutoffs = self.lines.drawLine(
-            left.getLength() / SR, self.cutoff, controls.cutoff).toList()
-        self.cutoff = controls.cutoff
-
-        out = []
-
-        for low_pass, side in zip(self.filters, (left, right)):
-            # A louder sound than full scale would blow the filter up.
-            side.limit(-1.0, 1.0)
-
-            # Sample by sample, the only way the filter takes a resonance.
-            out.append(ns.Buffer([
-                low_pass.filter(sample, cutoff, controls.resonance)
-                for sample, cutoff in zip(side.toList(), cutoffs)]))
-
-        return tuple(out)
 
     def _parts(
         self, controls: Controls, sounding: bool, n_samples: int
@@ -1050,7 +1291,7 @@ class Synth:
             # note rings as it will, it is hit again at each step.
             gate = 1.0
 
-            if held and len(CHORDS[controls.chord][1]) == 1:
+            if held and len(voice_notes(controls)) == 1:
                 gate = ONE_NOTE_GATE
 
             silent = [0.0] * N_VOICES
@@ -1062,7 +1303,7 @@ class Synth:
                 for length, step, on in self._steps(controls, n_samples, gate)]
 
         # A note's share of the volume doesn't depend on the others' levels.
-        n_notes = len(CHORDS[controls.chord][1])
+        n_notes = len(voice_notes(controls))
         shares = [0.0] * N_VOICES
 
         for i in range(n_notes):
@@ -1078,7 +1319,7 @@ class Synth:
 
     def _arpeggio_targets(self, controls: Controls, step: int) -> list:
         """Returns the volumes at the arpeggio's step: one note's."""
-        note = step % len(CHORDS[controls.chord][1])
+        note = step % len(voice_notes(controls))
         targets = [0.0] * N_VOICES
         targets[note] = controls.levels()[note]
 
@@ -1097,8 +1338,7 @@ class Synth:
             self.low_pass.reset()
             self.brightness = controls.param1
 
-        offsets = CHORDS[controls.chord][1]
-        root = root_note(controls.y, controls.snap, controls.instrument)
+        notes = voice_notes(controls)
 
         total = self.lines.drawLine(duration, 0.0, 0.0)
 
@@ -1107,8 +1347,9 @@ class Synth:
             frequency = self.frequencies[i]
 
             if sounding:
-                offset = offsets[i] if i < len(offsets) else 0
-                frequency = note_frequency(root + offset)
+                # A voice without a note follows the root.
+                note = notes[i] if i < len(notes) else notes[0]
+                frequency = note_frequency(note.pitch)
 
             # A voice that stays silent isn't rendered, which saves its time.
             heard = any(targets[i] for _, targets, _ in parts)
@@ -1153,28 +1394,9 @@ class Synth:
     def _steps(
         self, controls: Controls, n_samples: int, gate: float = 1.0
     ) -> list:
-        """Splits n_samples where a step of the note value starts, and where
-        its first gate part ends.  Returns each part's (length, step number,
-        whether it is in the gate), and moves the position on.
-        """
-
-        beats = NOTE_VALUES[controls.note_value][1]
-        steps_per_sample = controls.tempo / 60.0 / beats / SR
-
-        parts = []
-
-        while n_samples:
-            # The small numbers keep a rounding error from delaying a step.
-            step = int(self.arpeggio_position + 1e-6)
-            on = self.arpeggio_position < step + gate - 1e-6
-            end = step + (gate if on else 1.0)
-            to_end = (end - self.arpeggio_position) / steps_per_sample
-            length = min(n_samples, math.ceil(to_end - 1e-3))
-
-            parts.append((length, step, on))
-
-            self.arpeggio_position += length * steps_per_sample
-            n_samples -= length
+        """Returns beat_steps() of n_samples, and moves the position on."""
+        parts, self.arpeggio_position = beat_steps(
+            self.arpeggio_position, controls, n_samples, gate)
 
         return parts
 
@@ -1186,3 +1408,289 @@ class Synth:
             duration,
             mix(low, high, self.brightness),
             mix(low, high, brightness))
+
+
+class Synth:
+    """Plays what the Controls ask for: the mouse's Part and one for each of
+    the keyboard's voices, through the filter and the chorus they share.
+
+    Every change is ramped across a chunk or longer, so it doesn't click.
+    """
+
+    def __init__(self, notes: instruments.NoteCache = None) -> None:
+        """Creates the parts, silent.
+
+        notes renders the instruments' notes, by default at once.
+        """
+        notes = notes or instruments.NoteCache()
+        self.mouse = Part(notes)
+        self.keys = [Part(notes) for _ in range(N_KEYS)]
+        # Each key's presses at the last render.
+        self.presses = [0] * N_KEYS
+        # The keys' arpeggio's Part, and: the note values passed since its
+        # first key, the step playing, None for none, how many times it started,
+        # a count of its steps, its positions' notes and the step's volume.
+        self.arpeggio = Part(notes)
+        self.beat = 0.0
+        self.step = None
+        self.starts = 0
+        self.turn = 0
+        self.ring = [0] * N_VOICES
+        self.level = 0.0
+        # The arpeggio's settings at the last render, the locked beat's
+        # position in note values, None while no key is down, and the voices
+        # waiting for its next step.
+        self.style = None
+        self.grid = None
+        self.waiting = [False] * N_KEYS
+        # Keeps the keys, which add up, within full scale.
+        self.limiter = Limiter()
+        self.chorus = synth_chorus.Chorus()
+        self.lines = ns.Generator(SR)
+
+        # The low pass filter of each side, and where the last chunk's cutoff
+        # ended, None while the filter is off.
+        self.filters = None
+        self.cutoff = None
+
+    def is_asked(self, controls: Controls) -> bool:
+        """Returns True while the mouse or a key is held, or when one was
+        pressed since the last render.
+        """
+        return (self.mouse.is_asked(controls.held, controls.presses)
+            or any(self.waiting)
+            or any(self._is_down(i, key)
+                for i, key in enumerate(controls.keys)))
+
+    def is_silent(self) -> bool:
+        """Returns True when every note has ended."""
+        return (self.mouse.is_silent()
+            and all(part.is_silent() for part in self.keys)
+            and self.arpeggio.is_silent() and self.chorus.is_silent())
+
+    def render(self, controls: Controls, duration: float) -> ns.AudioStream:
+        """Returns the next duration seconds of sound, in stereo."""
+        left, right = self.mouse.render(controls, duration)
+        n_samples = left.getLength()
+        sounding = False
+
+        def add(
+            part: Part, wanted: Controls, start: int, length: int,
+            parts: list = None,
+        ) -> None:
+            """Adds the Part's next length samples to the sides, from start."""
+            nonlocal left, right, sounding
+
+            # A silent Part isn't rendered, which saves its time.
+            if (not part.is_asked(wanted.held, wanted.presses)
+                    and part.is_silent()):
+                return
+
+            # Copies, as the two sides may be one Buffer.
+            if not sounding:
+                left, right = left * 1.0, right * 1.0
+                sounding = True
+
+            sides = part.render(wanted, length / SR, parts)
+            left.add(sides[0], start)
+            right.add(sides[1], start)
+
+        style = controls.arpeggio, controls.per_key, controls.lock_beat
+
+        # A change of the arpeggio starts the held keys over.
+        if style != self.style:
+            self.style = style
+            self.grid = None
+            self.waiting = [False] * N_KEYS
+
+            for part, key in zip(self.keys, controls.keys):
+                if key.held:
+                    part.presses = -1
+
+        one_arpeggio = controls.arpeggio and not controls.per_key
+        starts = self._starts(controls, n_samples)
+
+        for i, (part, key) in enumerate(zip(self.keys, controls.keys)):
+            up = dataclasses.replace(key, held=False, presses=part.presses)
+            start = starts[i]
+
+            # With one arpeggio for all, a key's own Part only rings out, as it
+            # does while the key is up or waits for the beat.
+            if (one_arpeggio or start is None
+                    or not (start or self._is_down(i, key))):
+                add(part, controls.for_key(up), 0, n_samples)
+                continue
+
+            if start:
+                add(part, controls.for_key(up), 0, start)
+
+            add(part, controls.for_key(key), start, n_samples - start)
+
+        start = 0
+
+        for length, wanted, parts in self._arpeggiate(controls, n_samples):
+            add(self.arpeggio, wanted, start, length, parts)
+            start += length
+
+        self.presses = [key.presses for key in controls.keys]
+
+        # After the keys, until it is back at full volume.
+        if sounding or self.limiter.level < 1.0:
+            left, right = self.limiter.process(left, right)
+
+        left, right = self._filter(controls, left, right)
+
+        return stereo(*self.chorus.process(
+            left, right, controls.chorus, controls.chorus_voices,
+            controls.chorus_detune, controls.chorus_rate,
+            controls.chorus_mix, controls.chorus_width))
+
+    def _is_down(self, i: int, key: Key) -> bool:
+        """Returns True while voice i's key is held, or when it was pressed
+        since the last render.
+        """
+        return key.held or key.presses != self.presses[i]
+
+    def _starts(self, controls: Controls, n_samples: int) -> list:
+        """Returns the chunk's sample each voice's key reaches its Part at,
+        None for a voice that waits past the chunk, and moves the locked beat
+        on.
+
+        With the beat locked, a key pressed while others are down waits for the
+        next step.  Otherwise every voice's is 0.
+        """
+        at_once = [0] * N_KEYS
+
+        if not (controls.arpeggio and controls.per_key and controls.lock_beat):
+            return at_once
+
+        new = [
+            self.waiting[i] or key.presses != self.presses[i]
+            for i, key in enumerate(controls.keys)]
+
+        # The next key starts the beat over.
+        if not (any(new) or any(key.held for key in controls.keys)):
+            self.grid = None
+            return at_once
+
+        # The keys that start the beat don't wait for it.
+        if self.grid is None:
+            self.grid = 0.0
+            new = [False] * N_KEYS
+
+        steps, after = beat_steps(self.grid, controls, n_samples, 1.0)
+        per_sample = (after - self.grid) / n_samples
+        next_step = None
+
+        # A step starts on the chunk's first sample, or inside it.
+        if int(self.grid + 1e-6) != int(self.grid - per_sample + 1e-6):
+            next_step = 0
+        elif len(steps) > 1:
+            next_step = steps[0][0]
+
+        self.grid = after
+        self.waiting = [wants and next_step is None for wants in new]
+
+        return [next_step if wants else 0 for wants in new]
+
+    def _arpeggiate(
+        self, controls: Controls, n_samples: int
+    ) -> typing.Iterator[tuple]:
+        """Yields the chunk's parts for the arpeggio's Part: (length in
+        samples, its Controls, its Part.render() parts, None to let go).
+
+        With the arpeggio on and one for all the keys, the notes of the keys
+        that are down, each with its chord, play one at a time from the lowest,
+        a step each.  The
+        Part plays them as it does the mouse's arpeggio, each step's note in the
+        next of its N_VOICES positions.  Render each part before asking for the
+        next.
+        """
+        # Each note's volume, the louder of two keys' for a note they share.
+        levels = {}
+
+        for i, key in enumerate(controls.keys):
+            if (controls.arpeggio and not controls.per_key
+                    and self._is_down(i, key)):
+                wanted = controls.for_key(key)
+
+                for note, level in zip(wanted.notes, wanted.levels()):
+                    levels[note] = max(level, levels.get(note, 0.0))
+
+        # The next key starts the arpeggio over.
+        if not levels:
+            self.beat = 0.0
+            self.step = None
+            yield n_samples, dataclasses.replace(
+                controls, held=False, presses=self.arpeggio.presses,
+                notes=tuple(self.ring)), None
+            return
+
+        sequence = sorted(levels)
+
+        # As with the mouse, a held instrument's single note has rests, so its
+        # repeats are heard.
+        gate = 1.0
+
+        if (instruments.INSTRUMENTS[controls.instrument].held
+                and len(sequence) == 1):
+            gate = ONE_NOTE_GATE
+
+        if self.step is None:
+            self.starts += 1
+
+        steps, self.beat = beat_steps(self.beat, controls, n_samples, gate)
+
+        for length, step, on in steps:
+            if step != self.step:
+                note = sequence[step % len(sequence)]
+                self.turn += 1
+
+                # At the start every position takes the first note.
+                if self.step is None:
+                    self.ring = [note] * N_VOICES
+
+                self.ring[self.turn % N_VOICES] = note
+                self.level = levels[note]
+                self.step = step
+
+            targets = [0.0] * N_VOICES
+
+            if on:
+                targets[self.turn % N_VOICES] = self.level
+
+            yield length, dataclasses.replace(
+                controls, held=True, presses=self.starts,
+                notes=tuple(self.ring)), [(length, targets, self.turn)]
+
+    def _filter(
+        self, controls: Controls, left: ns.Buffer, right: ns.Buffer
+    ) -> tuple:
+        """Returns the two sides through the low pass filter, if it is on."""
+        if controls.cutoff >= HIGH_CUTOFF and controls.resonance == 0.0:
+            self.filters = None
+            return left, right
+
+        if self.filters is None:
+            self.filters = [
+                ns.FilterLowPassMoogVcf(
+                    SR, controls.cutoff, controls.resonance)
+                for _ in range(2)]
+            self.cutoff = controls.cutoff
+
+        cutoffs = self.lines.drawLine(
+            left.getLength() / SR, self.cutoff, controls.cutoff).toList()
+        self.cutoff = controls.cutoff
+
+        out = []
+
+        for low_pass, side in zip(self.filters, (left, right)):
+            # A louder sound than full scale would blow the filter up.
+            side.limit(-1.0, 1.0)
+
+            # Sample by sample, the only way the filter takes a resonance.
+            out.append(ns.Buffer([
+                low_pass.filter(sample, cutoff, controls.resonance)
+                for sample, cutoff in zip(side.toList(), cutoffs)]))
+
+        return tuple(out)

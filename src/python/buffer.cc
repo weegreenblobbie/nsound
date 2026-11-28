@@ -6,6 +6,8 @@
 
 #include "bindings.h"
 
+#include <pybind11/numpy.h>
+
 #include <Nsound/AudioPlayback.h>
 #include <Nsound/AudioPlaybackRt.h>
 #include <Nsound/AudioStream.h>
@@ -16,6 +18,7 @@
 #include <Nsound/CircularIterators.h>
 #include <Nsound/Wavefile.h>
 
+#include <algorithm>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -373,6 +376,26 @@ bind_buffer(py::module_ & m)
         .def_static("rand",
             &Buffer::rand,
             py::arg("n_samples"))
+        // Much quicker than Buffer(list) for a numpy array.
+        .def_static("fromArray",
+            [](const py::array_t<float64, py::array::c_style | py::array::forcecast> & array)
+            {
+                if(array.ndim() != 1)
+                {
+                    throw py::value_error(
+                        "Buffer.fromArray(): the array must have 1 dimension");
+                }
+
+                Buffer out(static_cast<uint32>(array.size()));
+
+                for(py::ssize_t i = 0; i < array.size(); ++i)
+                {
+                    out << array.data()[i];
+                }
+
+                return out;
+            },
+            py::arg("array"))
         .def_static("zeros",
             &Buffer::zeros,
             py::arg("n_samples"));
@@ -424,6 +447,26 @@ bind_buffer(py::module_ & m)
                 return std::vector<float64>(self.begin(), self.end());
             },
             "Returns the samples as a list.")
+        // numpy.asarray(b), a copy: the Buffer's samples move as it grows.
+        .def("__array__",
+            [](const Buffer & self, const py::object & dtype,
+                const py::object & copy) -> py::object
+            {
+                if(! copy.is_none() && ! copy.cast<bool>())
+                {
+                    throw py::value_error(
+                        "a Buffer's samples can only be copied");
+                }
+
+                py::array_t<float64> out(self.getLength());
+                std::copy(self.begin(), self.end(), out.mutable_data());
+
+                if(dtype.is_none()) return out;
+
+                return out.attr("astype")(dtype);
+            },
+            py::arg("dtype") = py::none(),
+            py::arg("copy") = py::none())
         .def("cbegin",
             py::overload_cast<>(&Buffer::cbegin),
             "Returns an iterator that wraps around to the start.",

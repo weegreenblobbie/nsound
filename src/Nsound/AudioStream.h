@@ -37,6 +37,7 @@
 #include <Nsound/Buffer.h>
 
 #include <iostream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -124,11 +125,11 @@ public:
         float64 duration_seconds = 0.0);
 
 
-    std::vector<Buffer *>::iterator begin() { return buffers_.begin(); }
-    std::vector<Buffer *>::iterator end() { return buffers_.end(); }
+    std::vector<std::unique_ptr<Buffer>>::iterator begin() { return buffers_.begin(); }
+    std::vector<std::unique_ptr<Buffer>>::iterator end() { return buffers_.end(); }
 
-    std::vector<Buffer *>::const_iterator begin() const { return buffers_.cbegin(); }
-    std::vector<Buffer *>::const_iterator end() const { return buffers_.cend(); }
+    std::vector<std::unique_ptr<Buffer>>::const_iterator begin() const { return buffers_.cbegin(); }
+    std::vector<std::unique_ptr<Buffer>>::const_iterator end() const { return buffers_.cend(); }
 
     //! Convolves every channel in the AudioStream with the Buffer.
     void
@@ -621,7 +622,7 @@ private:
     float64  sample_rate_ = 44100.0;
     uint32   channels_ = 1;
 
-    std::vector<Buffer *> buffers_;
+    std::vector<std::unique_ptr<Buffer>> buffers_;
 
 }; // class
 

@@ -45,5 +45,30 @@ class TestChorus(unittest.TestCase):
             self.gen.setChorus([0.0, 0.1], [0.0])
 
 
+class TestPulse(unittest.TestCase):
+    """Pulse."""
+
+    def test_half_width_is_half_a_square(self):
+        """The constructor's arguments and generate() reach the wave."""
+        pulse = ns.Pulse(
+            sample_rate=1000, pulse_width=0.5, units=ns.Pulse.PULSE_PERCENT,
+            n_harmonics=9)
+        square = ns.Square(1000, 5)
+
+        difference = (
+            2.0 * pulse.generate(0.5, 7.0) - square.generate(0.5, 7.0))
+
+        self.assertLess(difference.getAbs().getMax(), 1e-12)
+
+    def test_buffers_of_widths(self):
+        """generate2() takes Buffers, and the width changes the sound."""
+        pulse = ns.Pulse(1000, 0.2, ns.Pulse.PULSE_PERCENT, 31)
+        frequencies = ns.Buffer([10.0] * 100)
+        sound = pulse.generate2(0.1, frequencies, ns.Buffer([0.7] * 100))
+
+        self.assertEqual(sound.getLength(), 100)
+        self.assertAlmostEqual(sound[35], 0.3, delta=0.05)
+
+
 if __name__ == "__main__":
     unittest.main()

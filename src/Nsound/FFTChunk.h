@@ -36,6 +36,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <memory>
 #include <vector>
 
 namespace Nsound
@@ -101,8 +102,8 @@ class FFTChunk
     void
     toCartesian();
 
-    Buffer * real_;
-    Buffer * imag_;
+    std::unique_ptr<Buffer> real_;
+    std::unique_ptr<Buffer> imag_;
 
     uint32 getSampleRate() const {return sample_rate_;};
 

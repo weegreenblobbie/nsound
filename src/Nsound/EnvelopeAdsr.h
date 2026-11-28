@@ -57,6 +57,8 @@
 
 #pragma once
 
+#include <Nsound/Nsound.h>
+
 namespace Nsound
 {
 
@@ -104,6 +106,7 @@ class EnvelopeAdsr
 	float64  sustain_amp_;
 	float64  release_slope_ = 0.0;
 	float64  release_time_;
+	float64  release_level_ = 0.0;  // where the release started
 	float64  scale_ = 0.0;
 
 	enum Mode { attacking, delaying, sustaining, releasing, done };

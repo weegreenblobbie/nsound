@@ -223,7 +223,7 @@ initialize()
         }
 
         // Alocate params object
-        out_params_ = new PaStreamParameters();
+        out_params_ = std::make_unique<PaStreamParameters>();
 
         if(out_params_ == nullptr)
         {
@@ -261,8 +261,7 @@ initialize()
 
             Pa_Terminate();
 
-            delete out_params_;
-            out_params_ = nullptr;
+            out_params_.reset();
 
             return;
         }
@@ -295,8 +294,7 @@ initialize()
 
                 Pa_Terminate();
 
-                delete out_params_;
-                out_params_ = nullptr;
+                out_params_.reset();
 
                 return;
         }
@@ -310,7 +308,7 @@ initialize()
         ecode = Pa_OpenStream(
             & stream_,
             nullptr, // no input channel
-            out_params_,
+            out_params_.get(),
             static_cast<double>(sample_rate_),
             n_frames_per_buffer_,
             paClipOff,
@@ -331,8 +329,7 @@ initialize()
 
             Pa_Terminate();
 
-            delete out_params_;
-            out_params_ = nullptr;
+            out_params_.reset();
 
             return;
         }
@@ -442,8 +439,7 @@ play(void * data, uint32 n_bytes)
             Pa_CloseStream(stream_);
             Pa_Terminate();
 
-            delete out_params_;
-            out_params_ = nullptr;
+            out_params_.reset();
 
             return;
         }
@@ -477,8 +473,7 @@ play(void * data, uint32 n_bytes)
                 Pa_CloseStream(stream_);
                 Pa_Terminate();
 
-                delete out_params_;
-                out_params_ = nullptr;
+                out_params_.reset();
 
                 return;
         }
@@ -518,8 +513,7 @@ play(void * data, uint32 n_bytes)
                 Pa_CloseStream(stream_);
                 Pa_Terminate();
 
-                delete out_params_;
-                out_params_ = nullptr;
+                out_params_.reset();
 
                 return;
             }
@@ -549,8 +543,7 @@ play(void * data, uint32 n_bytes)
             Pa_CloseStream(stream_);
             Pa_Terminate();
 
-            delete out_params_;
-            out_params_ = nullptr;
+            out_params_.reset();
 
             return;
         }
@@ -589,8 +582,7 @@ play(void * data, uint32 n_bytes)
             Pa_CloseStream(stream_);
             Pa_Terminate();
 
-            delete out_params_;
-            out_params_ = nullptr;
+            out_params_.reset();
 
             return;
         }
@@ -769,8 +761,7 @@ shutdown()
 
             stream_ = nullptr;
 
-            delete out_params_;
-            out_params_ = nullptr;
+            out_params_.reset();
         }
 
         state_ = BACKEND_NOT_INITIALIZED;

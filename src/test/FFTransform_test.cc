@@ -206,3 +206,154 @@ TEST_CASE("FFTransform fft() and ifft() of a Buffer")
         CHECK((windowed - plain).getAbs().getMax() > 1.0);
     }
 }
+
+//! A large transform, against the sum that defines it.
+TEST_CASE("FFTransform of each size matches the DFT")
+{
+    FFTransform t(1000.0);
+
+    for(uint32 n : {1u, 2u, 4u, 8u, 64u, 1024u})
+    {
+        INFO("size " << n);
+
+        // Different at every sample.
+        Buffer x;
+        for(uint32 i = 0; i < n; ++i)
+        {
+            x << std::sin(0.7 * i * i) + 0.001 * i;
+        }
+
+        FFTChunk chunk = t.fft(x, n, 0)[0];
+
+        float64 error = 0.0;
+
+        for(uint32 k = 0; k < n; ++k)
+        {
+            float64 real = 0.0;
+            float64 imaginary = 0.0;
+
+            for(uint32 i = 0; i < n; ++i)
+            {
+                float64 angle = -2.0 * M_PI * ((k * i) % n) / n;
+                real += x[i] * std::cos(angle);
+                imaginary += x[i] * std::sin(angle);
+            }
+
+            error = std::max(error, std::fabs((*chunk.real_)[k] - real));
+            error = std::max(
+                error, std::fabs((*chunk.imag_)[k] - imaginary));
+        }
+
+        CHECK(error < 1e-9);
+        check_close(t.ifft(FFTChunkVector{chunk}).subbuffer(0, n), x, 1e-9);
+    }
+}
+
+//! A chunk with count different values in each part.
+static
+FFTChunk
+spectrum_chunk(uint32 count, float64 first)
+{
+    FFTChunk chunk(count, 1000);
+
+    for(uint32 i = 0; i < count; ++i)
+    {
+        *chunk.real_ << first + i;
+        *chunk.imag_ << 0.5 * first - 0.25 * i;
+    }
+
+    return chunk;
+}
+
+//! The ifft() of the chunk's values followed by zeros, size in all.
+static
+Buffer
+padded_ifft(const FFTChunk & chunk, uint32 size)
+{
+    FFTChunk padded(size, 1000, chunk.getOriginalSize());
+
+    *padded.real_ << *chunk.real_;
+    *padded.imag_ << *chunk.imag_;
+
+    while(padded.real_->getLength() < size)
+    {
+        *padded.real_ << 0.0;
+        *padded.imag_ << 0.0;
+    }
+
+    return FFTransform(1000.0).ifft(FFTChunkVector{padded});
+}
+
+TEST_CASE("FFTransform ifft() of chunks of any size")
+{
+    FFTransform t(1000.0);
+
+    SECTION("a length between powers of 2 is padded with zeros")
+    {
+        for(uint32 n : {3u, 5u, 12u, 1000u})
+        {
+            INFO("length " << n);
+
+            FFTChunk chunk = spectrum_chunk(n, 3.0);
+
+            Buffer y = t.ifft(FFTChunkVector{chunk});
+
+            REQUIRE(y.getLength() == n);
+            check_close(
+                y,
+                padded_ifft(chunk, FFTransform::roundUp2(n)).subbuffer(0, n),
+                1e-12);
+        }
+    }
+
+    SECTION("2 values past a power of 2 are left out")
+    {
+        // As setCartesian() makes from the bins up to half the sample rate.
+        FFTChunk chunk = spectrum_chunk(18, 3.0);
+
+        FFTChunk first(16, 1000);
+        *first.real_ << chunk.real_->subbuffer(0, 16);
+        *first.imag_ << chunk.imag_->subbuffer(0, 16);
+
+        check_close(
+            t.ifft(FFTChunkVector{chunk}).subbuffer(0, 16),
+            t.ifft(FFTChunkVector{first}),
+            0.0);
+    }
+
+    SECTION("each chunk has its own size")
+    {
+        FFTChunk small = spectrum_chunk(4, 1.0);
+        FFTChunk large = spectrum_chunk(32, -7.0);
+
+        Buffer expected = t.ifft(FFTChunkVector{small});
+        expected << t.ifft(FFTChunkVector{large});
+
+        check_close(t.ifft(FFTChunkVector{small, large}), expected, 0.0);
+
+        Buffer reversed = t.ifft(FFTChunkVector{large});
+        reversed << t.ifft(FFTChunkVector{small});
+
+        check_close(t.ifft(FFTChunkVector{large, small}), reversed, 0.0);
+    }
+
+    SECTION("a shorter imaginary part is padded too")
+    {
+        FFTChunk chunk = spectrum_chunk(8, 2.0);
+        FFTChunk full(chunk);
+
+        *chunk.imag_ = chunk.imag_->subbuffer(0, 3);
+
+        for(uint32 i = 3; i < 8; ++i) (*full.imag_)[i] = 0.0;
+
+        check_close(
+            t.ifft(FFTChunkVector{chunk}),
+            t.ifft(FFTChunkVector{full}),
+            0.0);
+    }
+
+    SECTION("nothing gives nothing")
+    {
+        CHECK(t.ifft(FFTChunkVector{}).getLength() == 0);
+    }
+}

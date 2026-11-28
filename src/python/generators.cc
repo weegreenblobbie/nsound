@@ -377,31 +377,17 @@ bind_generators(py::module_ & m)
         .finalize();
 
     pulse
-        .def(py::init<const float64 &, const float64 &, const Pulse::PulseUnits &>(),
+        .def(py::init<const float64 &, const float64 &, const Pulse::PulseUnits &, const int32>(),
             py::arg("sample_rate"),
             py::arg("pulse_width"),
-            py::arg("units") = Pulse::PULSE_PERCENT)
+            py::arg("units"),
+            py::arg("n_harmonics"))
         .def("setUnits",
             &Pulse::setUnits,
             py::arg("units"))
         .def("generate",
             py::overload_cast<const float64 &>(&Pulse::generate),
             py::arg("frequency"))
-        .def("generate",
-            py::overload_cast<const float64 &, const float64 &, const float64 &>(&Pulse::generate),
-            py::arg("duration"),
-            py::arg("frequency"),
-            py::arg("pulse_width"))
-        .def("generate",
-            py::overload_cast<const float64 &, const float64 &, const Buffer &>(&Pulse::generate),
-            py::arg("duration"),
-            py::arg("frequency"),
-            py::arg("pulse_widths"))
-        .def("generate",
-            py::overload_cast<const float64 &, const Buffer &, const Buffer &>(&Pulse::generate),
-            py::arg("duration"),
-            py::arg("frequencies"),
-            py::arg("pulse_widths"))
         .def("generate",
             py::overload_cast<const float64 &, const float64 &>(&Generator::generate),
             py::arg("duration"),
@@ -415,31 +401,25 @@ bind_generators(py::module_ & m)
             py::arg("frequency"),
             py::arg("pulse_width"))
         .def("generate2",
-            py::overload_cast<const float64 &, const float64 &, const float64 &>(&Pulse::generate2),
+            py::overload_cast<const float64 &, const float64 &, const float64 &>(&Generator::generate2),
             py::arg("duration"),
             py::arg("frequency"),
             py::arg("pulse_width"))
         .def("generate2",
-            py::overload_cast<const float64 &, const float64 &, const Buffer &>(&Pulse::generate2),
+            py::overload_cast<const float64 &, const float64 &, const Buffer &>(&Generator::generate2),
             py::arg("duration"),
             py::arg("frequency"),
             py::arg("pulse_width"))
         .def("generate2",
-            py::overload_cast<const float64 &, const Buffer &, const float64 &>(&Pulse::generate2),
+            py::overload_cast<const float64 &, const Buffer &, const float64 &>(&Generator::generate2),
             py::arg("duration"),
             py::arg("frequency"),
             py::arg("pulse_width"))
         .def("generate2",
-            py::overload_cast<const float64 &, const Buffer &, const Buffer &>(&Pulse::generate2),
+            py::overload_cast<const float64 &, const Buffer &, const Buffer &>(&Generator::generate2),
             py::arg("duration"),
             py::arg("frequency"),
-            py::arg("pulse_width"))
-        .def("reset",
-            &Pulse::reset)
-        .def("riseTime",
-            &Pulse::riseTime)
-        .def("fallTime",
-            &Pulse::fallTime);
+            py::arg("pulse_width"));
 
     def_copy(pulse);
 

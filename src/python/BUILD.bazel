@@ -1,5 +1,6 @@
 """The Nsound Python module, pybind11 bindings for the C++ library."""
 
+load("//bazel:cc_sources.bzl", "cc_sources")
 load("@pybind11_bazel//:build_defs.bzl", "pybind_extension")
 load("@rules_python//python:defs.bzl", "py_library")
 
@@ -19,3 +20,6 @@ py_library(
     imports = ["."],
     visibility = ["//visibility:public"],
 )
+
+# For //src/test:py_test_no_manual_memory.
+cc_sources()

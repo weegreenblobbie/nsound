@@ -7,11 +7,23 @@ Add all the nsound instruments to the bebot pygame gui synth
 [x] Each instrument has custom slider controls as nessary
 [x] Global settings for each instrument: snap to simitone, arpeggio, chords
 
+Model a cello from real audio samples
+-------------------------------------
+
+[x] Cello and CelloTable
+
 Support midi keyboards / controllers
 ------------------------------------
 
-[ ] Add support to receive midi events from a keyboard or controller
-[ ] Integrate playing midi keyboard into the pygame gui synth
+[x] Add support to receive midi events from a keyboard or controller
+[x] Integrate playing midi keyboard into the pygame gui synth
+[ ] Map knobs, sliders and pads to the synth's controls
+
+Build or link with PortAudio for pip install
+--------------------------------------------
+
+[ ] Insure a python package build supports audio playback
+
 
 Doxygen bazel build
 -------------------

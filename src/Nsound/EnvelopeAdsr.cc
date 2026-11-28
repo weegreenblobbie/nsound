@@ -52,7 +52,7 @@ EnvelopeAdsr(
     M_ASSERT_VALUE(sample_rate, >, 0.0);
     M_ASSERT_VALUE(attack_time, >=, 0.0);
     M_ASSERT_VALUE(delay_time, >=, 0.0);
-    M_ASSERT_VALUE(sustain_amplitude, >, 0.0);
+    M_ASSERT_VALUE(sustain_amplitude, >=, 0.0);
     M_ASSERT_VALUE(sustain_amplitude, <=, 1.0);
     M_ASSERT_VALUE(release_time, >=, 0.0);
 
@@ -108,22 +108,21 @@ void
 EnvelopeAdsr::
 setSustainAmplitude(const float64 & amp)
 {
-    M_ASSERT_VALUE(amp, >, 0.0);
+    M_ASSERT_VALUE(amp, >=, 0.0);
     M_ASSERT_VALUE(amp, <=, 1.0);
 
     sustain_amp_ = amp;
 
-    // The delay and release slopes go to and from the sustain level.
+    // The delay slope goes to the sustain level.
     setDelayTime(delay_time_);
-    setReleaseTime(release_time_);
 }
 
 void
 EnvelopeAdsr::
 setReleaseTime(const float64 & time)
 {
-    // From the sustain level down to 0.
-    release_slope_ = -sustain_amp_ / phase_samples(time, sample_rate_);
+    // From the level the release started at down to 0.
+    release_slope_ = -release_level_ / phase_samples(time, sample_rate_);
     release_time_ = time;
 }
 
@@ -198,9 +197,11 @@ EnvelopeAdsr::
 shape(float64 sample, bool key_on)
 {
     // Letting go of the key releases from this sample on.
-    if(!key_on && mode_ != done)
+    if(!key_on && mode_ != done && mode_ != releasing)
     {
         mode_ = releasing;
+        release_level_ = scale_;
+        setReleaseTime(release_time_);
     }
 
     switch(mode_)

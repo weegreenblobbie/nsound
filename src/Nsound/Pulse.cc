@@ -26,28 +26,31 @@
 //
 //-----------------------------------------------------------------------------
 
+
 #include <Nsound/Buffer.h>
 #include <Nsound/Pulse.h>
+#include <Nsound/Sawtooth.h>
 
-#include <cmath>
-#include <iostream>
+#include <algorithm>
 
 using namespace Nsound;
-
-using std::cout;
-using std::cerr;
-using std::endl;
 
 Pulse::
 Pulse(
     const float64 & sample_rate,
     const float64 & pulse_width,
-    const PulseUnits & units)
+    const PulseUnits & units,
+    const int32 n_harmonics)
     :
     Generator(sample_rate),
     pulse_width_(pulse_width),
     units_(units)
 {
+    // The wave table is one wavelength of a sawtooth, which is what a
+    // sawtooth plays in a second at 1 Hz.
+    Sawtooth sawtooth(sample_rate, n_harmonics);
+
+    ctor(sample_rate, sawtooth.generate(1.0, 1.0));
 }
 
 float64
@@ -61,50 +64,39 @@ float64
 Pulse::
 generate2(const float64 & frequency, const float64 & pulse_width)
 {
-    float64 sample = 0.0;
+    restartIfSynced();
+
+    // The pulse width as a fraction of the wavelength.
+    float64 width = pulse_width;
 
     if(units_ == PULSE_SECONDS)
     {
-        fall_t_ = rise_t_ + pulse_width;
-    }
-    else
-    {
-        fall_t_ = rise_t_ + (pulse_width / frequency);
+        width *= frequency;
     }
 
-    if(t_ >= rise_t_)
-    {
-        if(t_ < fall_t_)
-        {
-            sample = 1.0;
-        }
-        else
-        {
-            rise_t_ += 1.0 / frequency;
-        }
-    }
+    width = std::clamp(width, 0.0, 1.0);
 
-    t_ += sample_time_;
+    // The nearest samples of the sawtooth, now and a pulse width ago.
+    float64 now = position_ + 0.5;
+    float64 before = now - width * sample_rate_;
+
+    while(now >= sample_rate_) now -= sample_rate_;
+    while(before < 0.0)        before += sample_rate_;
+    while(before >= sample_rate_) before -= sample_rate_;
+
+    float64 sample = 0.5 * (
+        (*waveform_)[static_cast<uint32>(now)]
+        - (*waveform_)[static_cast<uint32>(before)]);
+
+    position_ += frequency;
+
+    while(position_ >= sample_rate_) position_ -= sample_rate_;
+    while(position_ <  0)            position_ += sample_rate_;
+
+    advanceSync(frequency);
 
     return sample;
 }
 
-Buffer
-Pulse::
-generate2(
-    const float64 & duration,
-    const float64 & frequency,
-    const float64 & pulse_width)
-{
-    return Generator::generate2(duration, frequency, pulse_width);
-}
 
-void
-Pulse::
-reset()
-{
-    t_ = 0.0;
-    rise_t_ = 0.0;
-    fall_t_ = -1.0;
-}
-
+// :mode=c++: jEdit modeline

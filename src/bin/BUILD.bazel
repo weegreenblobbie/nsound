@@ -1,5 +1,6 @@
 """Nsound command line programs."""
 
+load("//bazel:cc_sources.bzl", "cc_sources")
 load("@rules_cc//cc:defs.bzl", "cc_binary")
 
 [
@@ -14,3 +15,6 @@ load("@rules_cc//cc:defs.bzl", "cc_binary")
         "ns_vocoder",
     ]
 ]
+
+# For //src/test:py_test_no_manual_memory.
+cc_sources()

@@ -50,9 +50,9 @@ using std::flush;
 
 AudioStream::
 AudioStream()
-    :
-    buffers_(1, new Buffer())
 {
+    buffers_.push_back(std::make_unique<Buffer>());
+
     M_ASSERT_VALUE(channels_, !=, 0);
 }
 
@@ -69,17 +69,17 @@ AudioStream(
 
     for(uint32 i =0 ; i < channels_; ++i)
     {
-        auto ptr = new Buffer();
+        auto ptr = std::make_unique<Buffer>();
         ptr->preallocate(n_samples_pre_allocate);
-        buffers_.push_back(ptr);
+        buffers_.push_back(std::move(ptr));
     }
 }
 
 AudioStream::
 AudioStream(const std::string & filename)
-    :
-    buffers_(1, new Buffer())
 {
+    buffers_.push_back(std::make_unique<Buffer>());
+
     // This operator is defined in Wavefile.h.
     *this <<  filename.c_str();
 }
@@ -93,21 +93,18 @@ AudioStream(const AudioStream & copy)
 {
     for(uint32 i = 0; i < channels_; ++i)
     {
-        buffers_.push_back(new Buffer(*copy.buffers_[i]));
+        buffers_.push_back(std::make_unique<Buffer>(*copy.buffers_[i]));
     }
 }
 
 AudioStream::
-~AudioStream()
-{
-    for(auto * ptr : buffers_) delete ptr;
-}
+~AudioStream() = default;
 
 void
 AudioStream::
 abs()
 {
-    for(auto * ptr : buffers_) ptr->abs();
+    for(auto & ptr : buffers_) ptr->abs();
 }
 
 void
@@ -147,21 +144,21 @@ void
 AudioStream::
 convolve(const Buffer & b)
 {
-    for(auto * ptr : buffers_) ptr->convolve(b);
+    for(auto & ptr : buffers_) ptr->convolve(b);
 }
 
 void
 AudioStream::
 dB()
 {
-    for(auto * ptr : buffers_) ptr->dB();
+    for(auto & ptr : buffers_) ptr->dB();
 }
 
 void
 AudioStream::
 derivative(uint32 n)
 {
-    for(auto * ptr : buffers_) ptr->derivative(n);
+    for(auto & ptr : buffers_) ptr->derivative(n);
 }
 
 
@@ -169,7 +166,7 @@ void
 AudioStream::
 downSample(uint32 n)
 {
-    for(auto * ptr : buffers_) ptr->downSample(n);
+    for(auto & ptr : buffers_) ptr->downSample(n);
 }
 
 float64
@@ -178,7 +175,7 @@ getDuration() const
 {
     uint32 length = buffers_[0]->getLength();
 
-    for(auto * ptr : buffers_)
+    for(auto & ptr : buffers_)
     {
         length = std::min(length, ptr->getLength());
     }
@@ -192,7 +189,7 @@ getLength() const
 {
     uint32 length = buffers_[0]->getLength();
 
-    for(auto * ptr : buffers_)
+    for(auto & ptr : buffers_)
     {
         length = std::min(length, ptr->getLength());
     }
@@ -204,14 +201,14 @@ void
 AudioStream::
 limit(float64 min, float64 max)
 {
-    for(auto * ptr : buffers_) ptr->limit(min, max);
+    for(auto & ptr : buffers_) ptr->limit(min, max);
 }
 
 void
 AudioStream::
 limit(const Buffer & min, const Buffer & max)
 {
-    for(auto * ptr : buffers_) ptr->limit(min, max);
+    for(auto & ptr : buffers_) ptr->limit(min, max);
 }
 
 float64
@@ -222,7 +219,7 @@ getMax() const
     // most negative.
     float64 max = std::numeric_limits<float64>::lowest();
 
-    for(auto * ptr : buffers_)  max = std::max(max, ptr->getMax());
+    for(auto & ptr : buffers_)  max = std::max(max, ptr->getMax());
 
     return max;
 }
@@ -233,7 +230,7 @@ getMaxMagnitude() const
 {
     float64 max = 0.0;
 
-    for(auto * ptr : buffers_) max = std::max(max, ptr->getMaxMagnitude());
+    for(auto & ptr : buffers_) max = std::max(max, ptr->getMaxMagnitude());
 
     return max;
 }
@@ -244,7 +241,7 @@ getMin() const
 {
     float64 min = std::numeric_limits<float64>::max();
 
-    for(auto * ptr : buffers_) min = std::min(min, ptr->getMin());
+    for(auto & ptr : buffers_) min = std::min(min, ptr->getMin());
 
     return min;
 }
@@ -327,7 +324,7 @@ AudioStream &
 AudioStream::
 operator=(const Buffer & rhs)
 {
-    for(auto * ptr : buffers_)
+    for(auto & ptr : buffers_)
     {
         *ptr = rhs;
     }
@@ -395,7 +392,7 @@ AudioStream &
 AudioStream::
 operator<<(const Buffer & rhs)
 {
-    for(auto * ptr : buffers_) *ptr << rhs;
+    for(auto & ptr : buffers_) *ptr << rhs;
     return *this;
 }
 
@@ -418,7 +415,7 @@ AudioStream &
 AudioStream::
 operator+=(const Buffer & rhs)
 {
-    for(auto * ptr : buffers_) *ptr += rhs;
+    for(auto & ptr : buffers_) *ptr += rhs;
     return *this;
 }
 
@@ -441,7 +438,7 @@ AudioStream &
 AudioStream::
 operator-=(const Buffer & rhs)
 {
-    for(auto * ptr : buffers_) *ptr -= rhs;
+    for(auto & ptr : buffers_) *ptr -= rhs;
     return *this;
 }
 
@@ -464,7 +461,7 @@ AudioStream &
 AudioStream::
 operator*=(const Buffer & rhs)
 {
-    for(auto * ptr : buffers_) *ptr *= rhs;
+    for(auto & ptr : buffers_) *ptr *= rhs;
     return *this;
 }
 
@@ -489,7 +486,7 @@ AudioStream &
 AudioStream::
 operator/=(const Buffer & rhs)
 {
-    for(auto * ptr : buffers_) *ptr /= rhs;
+    for(auto & ptr : buffers_) *ptr /= rhs;
     return *this;
 }
 
@@ -514,7 +511,7 @@ AudioStream &
 AudioStream::
 operator^=(const Buffer & rhs)
 {
-    for(auto * ptr : buffers_) *ptr ^= rhs;
+    for(auto & ptr : buffers_) *ptr ^= rhs;
     return *this;
 }
 
@@ -523,7 +520,7 @@ AudioStream &
 AudioStream::
 operator<<(float64 d)
 {
-    for(auto * ptr : buffers_) *ptr << d;
+    for(auto & ptr : buffers_) *ptr << d;
     return *this;
 }
 
@@ -531,7 +528,7 @@ AudioStream &
 AudioStream::
 operator+=(float64 d)
 {
-    for(auto * ptr : buffers_) *ptr += d;
+    for(auto & ptr : buffers_) *ptr += d;
     return *this;
 }
 
@@ -539,7 +536,7 @@ AudioStream &
 AudioStream::
 operator-=(float64 d)
 {
-    for(auto * ptr : buffers_) *ptr -= d;
+    for(auto & ptr : buffers_) *ptr -= d;
     return *this;
 }
 
@@ -547,7 +544,7 @@ AudioStream &
 AudioStream::
 operator*=(float64 d)
 {
-    for(auto * ptr : buffers_) *ptr *= d;
+    for(auto & ptr : buffers_) *ptr *= d;
     return *this;
 }
 
@@ -555,7 +552,7 @@ AudioStream &
 AudioStream::
 operator/=(float64 d)
 {
-    for(auto * ptr : buffers_) *ptr /= d;
+    for(auto & ptr : buffers_) *ptr /= d;
     return *this;
 }
 
@@ -563,7 +560,7 @@ AudioStream &
 AudioStream::
 operator^=(float64 d)
 {
-    for(auto * ptr : buffers_) *ptr ^= d;
+    for(auto & ptr : buffers_) *ptr ^= d;
     return *this;
 }
 
@@ -601,7 +598,7 @@ pad(float64 fill)
     uint32 min = std::numeric_limits<uint32>::max();
     uint32 max = 0;
 
-    for(auto * ptr : buffers_)
+    for(auto & ptr : buffers_)
     {
         min = std::min(min, ptr->getLength());
         max = std::max(max, ptr->getLength());
@@ -609,7 +606,7 @@ pad(float64 fill)
 
     if(min == max) return;
 
-    for(auto * ptr : buffers_)
+    for(auto & ptr : buffers_)
     {
         uint32 n_fill = max - ptr->getLength();
 
@@ -671,7 +668,7 @@ plot(const std::string & title) const
 
     // For each buffer, plot it
     uint32 i = 0;
-    for(auto * ptr : buffers_)
+    for(auto & ptr : buffers_)
     {
         pylab.subplot(n_rows, n_columns, i + 1);
 
@@ -702,14 +699,14 @@ void
 AudioStream::
 resample(float64 factor)
 {
-    for(auto * ptr : buffers_) ptr->resample(factor);
+    for(auto & ptr : buffers_) ptr->resample(factor);
 }
 
 void
 AudioStream::
 resample(const Buffer & factor)
 {
-    for(auto * ptr : buffers_) ptr->resample(factor);
+    for(auto & ptr : buffers_) ptr->resample(factor);
 }
 
 void
@@ -729,7 +726,7 @@ void
 AudioStream::
 reverse()
 {
-    for(auto * ptr : buffers_) ptr->reverse();
+    for(auto & ptr : buffers_) ptr->reverse();
 }
 
 AudioStreamSelection
@@ -756,13 +753,14 @@ setNChannels(uint32 channels)
 {
     if(channels_ != channels)
     {
-        for(auto * ptr : buffers_) delete ptr;
-
         buffers_.clear();
 
         channels_ = channels;
 
-        for(uint32 i = 0 ; i < channels_; ++i) buffers_.push_back(new Buffer());
+        for(uint32 i = 0 ; i < channels_; ++i)
+        {
+            buffers_.push_back(std::make_unique<Buffer>());
+        }
     }
 }
 
@@ -770,28 +768,28 @@ void
 AudioStream::
 smooth(uint32 n_passes, uint32 n_samples_per_average)
 {
-    for(auto * ptr : buffers_) ptr->smooth(n_passes, n_samples_per_average);
+    for(auto & ptr : buffers_) ptr->smooth(n_passes, n_samples_per_average);
 }
 
 void
 AudioStream::
 speedUp(float32 step_size)
 {
-    for(auto * ptr : buffers_) ptr->speedUp(step_size);
+    for(auto & ptr : buffers_) ptr->speedUp(step_size);
 }
 
 void
 AudioStream::
 speedUp(const Buffer & step_buffer)
 {
-    for(auto * ptr : buffers_) ptr->speedUp(step_buffer);
+    for(auto & ptr : buffers_) ptr->speedUp(step_buffer);
 }
 
 void
 AudioStream::
 sqrt()
 {
-    for(auto * ptr : buffers_) ptr->sqrt();
+    for(auto & ptr : buffers_) ptr->sqrt();
 }
 
 AudioStream
@@ -868,7 +866,7 @@ void
 AudioStream::
 upSample(uint32 n)
 {
-    for(auto * ptr : buffers_) ptr->upSample(n);
+    for(auto & ptr : buffers_) ptr->upSample(n);
 }
 
 std::ostream &
@@ -879,7 +877,7 @@ write(std::ostream & out) const
         & getSampleRate()
         & getNChannels();
 
-    for(auto * ptr : buffers_) ptr->write(out);
+    for(auto & ptr : buffers_) ptr->write(out);
 
     return out;
 }
@@ -958,7 +956,7 @@ operator>(float64 rhs)
 {
     BooleanVectorVector bv;
 
-    for(auto * ptr : buffers_) bv.push_back( *ptr > rhs );
+    for(auto & ptr : buffers_) bv.push_back( *ptr > rhs );
 
     return bv;
 }
@@ -970,7 +968,7 @@ operator>=(float64 rhs)
 {
     BooleanVectorVector bv;
 
-    for(auto * ptr : buffers_) bv.push_back( *ptr >= rhs );
+    for(auto & ptr : buffers_) bv.push_back( *ptr >= rhs );
 
     return bv;
 }
@@ -982,7 +980,7 @@ operator<(float64 rhs)
 {
     BooleanVectorVector bv;
 
-    for(auto * ptr : buffers_) bv.push_back( *ptr < rhs );
+    for(auto & ptr : buffers_) bv.push_back( *ptr < rhs );
 
     return bv;
 }
@@ -994,7 +992,7 @@ operator<=(float64 rhs)
 {
     BooleanVectorVector bv;
 
-    for(auto * ptr : buffers_) bv.push_back( *ptr <= rhs );
+    for(auto & ptr : buffers_) bv.push_back( *ptr <= rhs );
 
     return bv;
 }
@@ -1006,7 +1004,7 @@ operator==(float64 rhs)
 {
     BooleanVectorVector bv;
 
-    for(auto * ptr : buffers_) bv.push_back( *ptr == rhs );
+    for(auto & ptr : buffers_) bv.push_back( *ptr == rhs );
 
     return bv;
 }
@@ -1018,7 +1016,7 @@ operator!=(float64 rhs)
 {
     BooleanVectorVector bv;
 
-    for(auto * ptr : buffers_) bv.push_back( *ptr != rhs );
+    for(auto & ptr : buffers_) bv.push_back( *ptr != rhs );
 
     return bv;
 }

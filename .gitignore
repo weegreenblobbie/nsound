@@ -50,7 +50,8 @@ src/examples/bebot-*.wav
 src/examples/synth-rt-*.wav
 src/examples/delayline-rt-*.wav
 src/examples/example*.wav
-src/examples/interstellar-theme.wav
+src/examples/cache/
+src/examples/interstellar-theme*.wav
 src/examples/moogvcf-rt-*.wav
 src/examples/mynameis-*.wav
 src/examples/recording.wav
@@ -58,3 +59,6 @@ src/examples/tapedeck-rt-*.wav
 
 # .wav files written by the unit tests and test programs, gold/ is tracked
 src/test/*.wav
+
+# Instrument recordings and the files fitted to them, not for committing
+/samples/

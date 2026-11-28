@@ -11,6 +11,7 @@
 #include <Nsound/AudioPlaybackRt.h>
 #include <Nsound/AudioStream.h>
 #include <Nsound/Buffer.h>
+#include <Nsound/MidiInput.h>
 #include <Nsound/Wavefile.h>
 
 using namespace Nsound;
@@ -217,6 +218,28 @@ bind_audio_io(py::module_ & m)
                 return "Nsound.AudioPlaybackRt(): " + self.getInfo()
                     + "\n" + self.debug_print();
             });
+
+    py::class_<MidiMessage> midi_message(m, "MidiMessage");
+
+    midi_message
+        .def(py::init<>())
+        .def_readonly("status", &MidiMessage::status)
+        .def_readonly("data1", &MidiMessage::data1)
+        .def_readonly("data2", &MidiMessage::data2);
+
+    py::class_<MidiInput> midi_input(m, "MidiInput");
+
+    midi_input
+        .def(py::init<uint32>(),
+            py::arg("device"))
+        .def_static("getDeviceNames",
+            []() { return MidiInput::getDeviceNames(); })
+        .def("getName",
+            &MidiInput::getName)
+        .def("read",
+            &MidiInput::read)
+        .def("close",
+            &MidiInput::close);
 
     py::class_<ID3v1Tag> id3v1_tag(m, "ID3v1Tag");
 

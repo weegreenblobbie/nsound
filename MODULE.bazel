@@ -12,6 +12,9 @@ bazel_dep(name = "platforms", version = "1.1.0")
 # Audio playback, Bazel builds it and ALSA on Linux.
 bazel_dep(name = "portaudio", version = "19.7.0.bcr.3")
 
+# MIDI input on Linux, for third_party/rtmidi.
+bazel_dep(name = "alsa_lib", version = "1.2.9.bcr.4")
+
 # With WASAPI and WDM-KS on Windows too, the registry's build has only MME.
 single_version_override(
     module_name = "portaudio",
@@ -19,7 +22,7 @@ single_version_override(
     patches = ["//bazel:portaudio_windows_host_apis.patch"],
 )
 
-# portaudio's ALSA, without the ncurses portaudio's 1.2.9.bcr.2 builds: its
+# ALSA without the ncurses portaudio's 1.2.9.bcr.2 builds: its
 # build tools, GNU sed among them, don't compile with clang on newer glibc.
 single_version_override(
     module_name = "alsa_lib",

@@ -35,6 +35,7 @@
 #include <Nsound/Nsound.h>
 #include <Nsound/AudioBackend.h>
 
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -114,7 +115,7 @@ class AudioBackendLibportaudio : public AudioBackend
     std::vector< std::string > options_;
     std::stringstream error_buffer_;
 
-    PaStreamParameters * out_params_;
+    std::unique_ptr<PaStreamParameters> out_params_;
     PaStream * stream_;
 
 //~    uint32 pos_;

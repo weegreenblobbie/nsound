@@ -32,7 +32,9 @@
 #include <Nsound/Generator.h>
 #include <Nsound/Plotter.h>
 
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 using namespace Nsound;
 
@@ -162,6 +164,15 @@ fft(Buffer & real, Buffer & img, const int32 N) const
         j += k;
     }
 
+    // The butterflies work through plain pointers and the sine and cosine
+    // values of a stage are made once, so a large transform stays quick, also
+    // in an unoptimized build.
+    float64 * re = &real[0];
+    float64 * im = &img[0];
+
+    std::vector<float64> cosines(n_devide_2);
+    std::vector<float64> sines(n_devide_2);
+
     // Loop for each fft stage.
     for(int32 l = 1; l <= m; ++l)
     {
@@ -175,29 +186,39 @@ fft(Buffer & real, Buffer & img, const int32 N) const
         float64 sr = std::cos(pi / static_cast<float64>(le2));
         float64 si = -1.0 * std::sin(pi / static_cast<float64>(le2));
 
-        // Loop for each sub DFT.
-        for(j = 1; j <= le2; ++j)
+        for(j = 0; j < le2; ++j)
         {
-            int32 j_minus_1 = j - 1;
+            cosines[j] = ur;
+            sines[j] = ui;
 
-            // Loop for each butterfly.
-            for(int32 i = j_minus_1; i <= n_minus_1; i += le)
-            {
-                int32 ip = i + le2;
-
-                // Butterfly calculation.
-                float64 temp_real = ur * real[ip] - ui * img[ip];
-                float64 temp_img  = ui * real[ip] + ur * img[ip];
-
-                real[ip] = real[i] - temp_real;
-                img[ip]  = img[i]  - temp_img;
-
-                real[i] += temp_real;
-                img[i]  += temp_img;
-            }
             float64 temp = ur;
             ur = temp * sr - ui * si;
             ui = temp * si + ui * sr;
+        }
+
+        // Each sub DFT's butterflies, a block at a time, which reads memory in
+        // order.
+        for(int32 start = 0; start <= n_minus_1; start += le)
+        {
+            float64 * top_re = re + start;
+            float64 * top_im = im + start;
+            float64 * low_re = top_re + le2;
+            float64 * low_im = top_im + le2;
+
+            for(j = 0; j < le2; ++j)
+            {
+                // Butterfly calculation.
+                float64 temp_real =
+                    cosines[j] * low_re[j] - sines[j] * low_im[j];
+                float64 temp_img  =
+                    sines[j] * low_re[j] + cosines[j] * low_im[j];
+
+                low_re[j] = top_re[j] - temp_real;
+                low_im[j] = top_im[j] - temp_img;
+
+                top_re[j] += temp_real;
+                top_im[j] += temp_img;
+            }
         }
     }
 }
@@ -211,14 +232,29 @@ ifft(const FFTChunkVector & vec) const
     FFTChunkVector::const_iterator itor = vec.begin();
     FFTChunkVector::const_iterator end = vec.end();
 
-    const uint32 N = roundUp2(itor->real_->getLength() - 2);
-    const float64 f_N = static_cast<float64>(N);
-
     while(itor != end)
     {
         FFTChunk chunk(*itor);
+        ++itor;
+
+        const uint32 length = chunk.real_->getLength();
+
+        if(length == 0) continue;
 
         if(chunk.isPolar()) chunk.toCartesian();
+
+        // The transform's size is the next power of 2, except for 2 values
+        // past one: setCartesian() and setPolar() make those from the bins up
+        // to half the sample rate.
+        uint32 N = roundUp2(length);
+
+        if(length > 4 && static_cast<uint32>(roundUp2(length - 2)) == length - 2)
+        {
+            N = length - 2;
+        }
+
+        while(chunk.real_->getLength() < N) *chunk.real_ << 0.0;
+        while(chunk.imag_->getLength() < N) *chunk.imag_ << 0.0;
 
         // Change the sign of img.
         *chunk.imag_ *= -1.0;
@@ -226,18 +262,17 @@ ifft(const FFTChunkVector & vec) const
         // Perform the forwared fft
         fft(*chunk.real_, *chunk.imag_, N);
 
-        *chunk.real_ = chunk.real_->subbuffer(0, itor->getOriginalSize());
+        *chunk.real_ = chunk.real_->subbuffer(
+            0, std::min(chunk.getOriginalSize(), N));
 
         // Divide the real by N.
-        *chunk.real_ /= f_N;
+        *chunk.real_ /= static_cast<float64>(N);
 
         // Change the sign of img.  But the img is never used again so don't
         // bother.
 //~        img *= -1.0;
 
         output << *chunk.real_;
-
-        ++itor;
     }
 
     return output;
