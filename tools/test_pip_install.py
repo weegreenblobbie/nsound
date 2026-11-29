@@ -1,8 +1,9 @@
 """Tests installing the Nsound Python module into a new venv.
 
 Creates a venv in a temporary folder, pip installs this checkout into it
-with numpy and matplotlib, checks Nsound imports from the venv, then runs
-the Python tests (src/test/test_*.py) with the venv's Python.  The venv is
+with numpy, matplotlib and, before Python 3.14, pygame, checks Nsound imports
+from the venv, then runs the Python tests (src/test/test_*.py) with the venv's
+Python.  The venv is
 deleted afterwards, unless --keep is given.
 
     python tools/test_pip_install.py        # Linux, macOS
@@ -51,7 +52,11 @@ def main():
         venv.create(venv_dir, with_pip=True)
         python = venv_python(venv_dir)
 
-        run([python, "-m", "pip", "install", REPO, "numpy", "matplotlib"])
+        # pygame, for the synth's tests, which are skipped without it.  2.6.1,
+        # its latest, has no wheels for Python 3.14 or newer.
+        run([
+            python, "-m", "pip", "install", REPO, "numpy", "matplotlib",
+            'pygame; python_version < "3.14"'])
 
         # From the venv folder, so the import can't find the source tree.
         check_import = (
