@@ -914,19 +914,7 @@ generate2(const float64 & frequency, const float64 & phase)
 {
     M_CHECK_PTR(waveform_);
 
-    ++sync_count_;
-
-    if(sync_is_slave_ && !sync_vector_.empty())
-    {
-        uint32 sync_count = sync_vector_.front();
-
-        if(sync_count_ == sync_count)
-        {
-            sync_vector_.erase(sync_vector_.begin());
-            position_ = 0;
-            sync_pos_ = 0;
-        }
-    }
+    restartIfSynced();
 
     // Move with phase
     float64 ph = (phase * sample_rate_ / 2.0);
@@ -976,23 +964,13 @@ generate2(const float64 & frequency, const float64 & phase)
     }
 
     position_ += frequency;
-    sync_pos_ += frequency;
 
     // Kept within the waveform, so the range checks above stay short however
     // long the generator plays.
     while(position_ >= sample_rate_) position_ -= sample_rate_;
     while(position_ <  0)            position_ += sample_rate_;
 
-    // limit
-    if(sync_pos_ > sample_rate_)
-    {
-        sync_pos_ -= sample_rate_;
-
-        if(sync_is_master_)
-        {
-            syncSlaves();
-        }
-    }
+    advanceSync(frequency);
 
     return sample;
 }
@@ -1004,6 +982,43 @@ syncSlaves()
     for(Generator * slave : sync_slaves_)
     {
         slave->sync_vector_.push_back(sync_count_);
+    }
+}
+
+void
+Generator::
+restartIfSynced()
+{
+    ++sync_count_;
+
+    if(sync_is_slave_ && !sync_vector_.empty())
+    {
+        uint32 sync_count = sync_vector_.front();
+
+        if(sync_count_ == sync_count)
+        {
+            sync_vector_.erase(sync_vector_.begin());
+            position_ = 0;
+            sync_pos_ = 0;
+        }
+    }
+}
+
+void
+Generator::
+advanceSync(const float64 & frequency)
+{
+    sync_pos_ += frequency;
+
+    // limit
+    if(sync_pos_ > sample_rate_)
+    {
+        sync_pos_ -= sample_rate_;
+
+        if(sync_is_master_)
+        {
+            syncSlaves();
+        }
     }
 }
 

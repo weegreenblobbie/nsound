@@ -43,8 +43,10 @@
 #include <algorithm>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <sstream>
 #include <string>
+#include <vector>
 
 using namespace Nsound;
 using std::cout;
@@ -59,20 +61,20 @@ using std::endl;
 
 // A common function to create the backend pointer, but doesn't call the
 // backend initialize() function.
-AudioBackend *
+std::unique_ptr<AudioBackend>
 allocate_backend(
     const AudioBackendType & type,
     [[maybe_unused]] const uint32 sample_rate,
     [[maybe_unused]] const uint32 channels,
     [[maybe_unused]] const uint32 bits_per_sample)
 {
-    AudioBackend * backend = nullptr;
+    std::unique_ptr<AudioBackend> backend;
 
     switch(type)
     {
         case BACKEND_TYPE_LIBPORTAUDIO:
             #ifdef NSOUND_LIBPORTAUDIO
-                backend = new AudioBackendLibportaudio(
+                backend = std::make_unique<AudioBackendLibportaudio>(
                     sample_rate,
                     channels,
                     bits_per_sample);
@@ -130,7 +132,6 @@ AudioPlayback::
     if(backend_ != nullptr)
     {
         backend_->shutdown();
-        delete backend_;
     }
 }
 
@@ -343,11 +344,9 @@ play_int(
         return;
     }
 
-    T * array = nullptr;
-
     uint32 n_samples = a.getLength();
 
-    array = new T [n_samples * n_channels];
+    std::vector<T> array(n_samples * n_channels);
 
     uint32 k = 0;
     for(uint32 i = 0; i < n_samples; ++i)
@@ -360,10 +359,8 @@ play_int(
     }
 
     backend->play(
-        reinterpret_cast<void *>(array),
+        reinterpret_cast<void *>(array.data()),
         n_samples * n_channels * sizeof(T));
-
-    delete [] array;
 }
 
 template <typename T>
@@ -396,21 +393,24 @@ play_int(
 
 template <typename T>
 void
-_play(AudioPlayback * pb, AudioBackend ** be, const T & audio)
+_play(
+    AudioPlayback * pb,
+    const std::unique_ptr<AudioBackend> & be,
+    const T & audio)
 {
     pb->initialize();
 
-    if(*be == nullptr) return;
+    if(be == nullptr) return;
 
-    uint32 bits = (*be)->getBitsPerSample();
+    uint32 bits = be->getBitsPerSample();
 
     switch(bits)
     {
         case 16:
-            play_int<int16>(*be, audio, 32768.0);
+            play_int<int16>(be.get(), audio, 32768.0);
             break;
         case 32:
-            play_int<int32>(*be, audio, 2147483648.0);
+            play_int<int32>(be.get(), audio, 2147483648.0);
             break;
 
         default:
@@ -426,14 +426,14 @@ void
 AudioPlayback::
 play(const AudioStream & a)
 {
-    _play<AudioStream>(this, &backend_, a);
+    _play<AudioStream>(this, backend_, a);
 }
 
 void
 AudioPlayback::
 play(const Buffer & b)
 {
-    _play<Buffer>(this, &backend_, b);
+    _play<Buffer>(this, backend_, b);
 }
 
 void
@@ -467,7 +467,7 @@ scanDevices()
              << "'\n";
         cout.flush();
 
-        AudioBackend * orig = backend_;
+        std::unique_ptr<AudioBackend> orig = std::move(backend_);
 
         backend_ = allocate_backend(
             types[i],
@@ -490,9 +490,7 @@ scanDevices()
             cout.flush();
         }
 
-        delete backend_;
-
-        backend_ = orig;
+        backend_ = std::move(orig);
     }
 
       cout << "Nsound::AudioPlayback::scanDevices(): finished\n";
@@ -526,8 +524,7 @@ shutdown()
     if(backend_ != nullptr)
     {
         backend_->shutdown();
-        delete backend_;
-        backend_ = nullptr;
+        backend_.reset();
     }
 }
 

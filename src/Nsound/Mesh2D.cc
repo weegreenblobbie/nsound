@@ -34,6 +34,8 @@
 
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <sstream>
 
@@ -288,36 +290,50 @@ writeMeshMap()
 }
 
 
-void
+std::ofstream
 Mesh2D::
-writeMeshFile(const std::string & mode)
+openMeshFile() const
 {
+    std::ofstream out;
+
     if(!dump_mesh_)
     {
-        return;
+        return out;
     }
 
     std::stringstream ss;
 
     ss << dirname_ << "/" << prefix_ << ".txt";
 
-    FILE * f_out = fopen(ss.str().c_str(), mode.c_str());
+    out.open(ss.str());
 
-    if(!f_out)
+    if(!out)
     {
         M_THROW("Unable to open '" << ss.str().c_str() << "' for writing.");
+    }
+
+    return out;
+}
+
+void
+Mesh2D::
+writeMeshLine(std::ostream & out)
+{
+    if(!dump_mesh_)
+    {
         return;
     }
+
+    out << std::fixed << std::setprecision(3);
 
     for(int32 y = Y_ - 1; y >= 0; --y)
     {
         for(uint32 x = 0; x < X_; ++x)
         {
-            fprintf(f_out, "%6.3f ", mesh(x,y)->getVelocity());
+            out << std::setw(6) << mesh(x,y)->getVelocity() << " ";
         }
     }
-    fprintf(f_out, "\n");
-    fclose(f_out);
+    out << "\n";
 }
 
 void
@@ -346,13 +362,17 @@ strike(
     output << tick(x_pos, y_pos, velocity);
 
     writeMeshMap();
-    writeMeshFile("w");
+
+    // Open for the whole strike: opening it for each line is slow.
+    std::ofstream mesh_file = openMeshFile();
+
+    writeMeshLine(mesh_file);
 
     for(uint32 i = 0; i < 44100; ++i)
     {
         output << tick(x_pos, y_pos, 0.0);
 
-        writeMeshFile("a");
+        writeMeshLine(mesh_file);
 
         center_->getVelocity();
     }

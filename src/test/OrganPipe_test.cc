@@ -1,6 +1,6 @@
 //-----------------------------------------------------------------------------
 //
-//  OrganPipe tests, an FM organ pipe.
+//  OrganPipe tests, additive synthesis from a table of fitted keys.
 //
 //-----------------------------------------------------------------------------
 
@@ -99,4 +99,71 @@ TEST_CASE("OrganPipe play() the Toccata")
     CHECK(std::fabs(y.getAbs().getMax() - 1.0) < 1e-12);
 
     CHECK_FALSE(pipe.getInfo().empty());
+}
+
+//! What a key of the table gives a note's first two harmonics.
+struct Key
+{
+    float64 frequency;
+    float64 scale;
+    float64 weight1;
+    float64 weight2;
+};
+
+//! Checks a note's first two harmonics against a scale and weights.
+static
+void
+check_harmonics(
+    float64 frequency, float64 scale, float64 weight1, float64 weight2)
+{
+    INFO("frequency " << frequency);
+
+    const float64 sr = 48000.0;
+    OrganPipe pipe(sr);
+
+    // Once the envelopes are steady: the second harmonic's holds at 0.7, and
+    // each side has half.
+    Buffer y = pipe.play(2.3, frequency)[0].subbuffer(9600, 96000);
+
+    CHECK(std::fabs(
+        amplitude(y, frequency, sr) - 0.5 * scale * weight1) < 0.004);
+    CHECK(std::fabs(
+        amplitude(y, 2.0 * frequency, sr) - 0.5 * 0.7 * scale * weight2)
+        < 0.004);
+}
+
+TEST_CASE("OrganPipe plays a key of the table")
+{
+    // G3 and C4.
+    for(const Key & key : {
+        Key{196.623, 0.35, 0.800919, 1.0},
+        Key{262.63, 0.45, 0.908085, 0.302507}})
+    {
+        check_harmonics(key.frequency, key.scale, key.weight1, key.weight2);
+    }
+}
+
+TEST_CASE("OrganPipe interpolates between keys")
+{
+    const Key g3{196.623, 0.35, 0.800919, 1.0};
+    const Key c4{262.63, 0.45, 0.908085, 0.302507};
+
+    // Nearer G3, then nearer C4.
+    for(float64 f : {220.0, 250.0})
+    {
+        float64 t = (f - g3.frequency) / (c4.frequency - g3.frequency);
+
+        check_harmonics(
+            f,
+            (1.0 - t) * g3.scale + t * c4.scale,
+            (1.0 - t) * g3.weight1 + t * c4.weight1,
+            (1.0 - t) * g3.weight2 + t * c4.weight2);
+    }
+}
+
+TEST_CASE("OrganPipe outside the table plays its end keys")
+{
+    // D1 below the lowest, A7 above the highest.
+    check_harmonics(25.0, 1.25, 1.0, 0.581735);
+    check_harmonics(3900.0, 0.12, 1.0, 0.771905);
 }

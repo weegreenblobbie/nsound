@@ -135,7 +135,7 @@ TEST_CASE("EnvelopeAdsr setters")
     CHECK(y[99] < 0.03);
 
     CHECK_THROWS_AS(e.setAttackTime(-1.0), Exception);
-    CHECK_THROWS_AS(e.setSustainAmplitude(0.0), Exception);
+    CHECK_THROWS_AS(e.setSustainAmplitude(-0.1), Exception);
     CHECK_THROWS_AS(e.setSustainAmplitude(1.5), Exception);
 }
 
@@ -154,5 +154,41 @@ TEST_CASE("EnvelopeAdsr shape() of an AudioStream and its checks")
 
     CHECK_THROWS_AS(EnvelopeAdsr(0.0, 0.1, 0.1, 0.5, 0.2), Exception);
     CHECK_THROWS_AS(EnvelopeAdsr(100.0, 0.0, 0.0, 0.5, 0.0), Exception);
-    CHECK_THROWS_AS(EnvelopeAdsr(100.0, 0.1, 0.1, 0.0, 0.2), Exception);
+    CHECK_THROWS_AS(EnvelopeAdsr(100.0, 0.1, 0.1, -0.1, 0.2), Exception);
+}
+
+TEST_CASE("EnvelopeAdsr a sustain of 0 dies away")
+{
+    // 10 samples of attack, 20 of delay to silence.
+    EnvelopeAdsr e(100.0, 0.1, 0.2, 0.0, 0.1);
+
+    Buffer y;
+    for(uint32 i = 0; i < 40; ++i) y << e.shape(1.0, true);
+
+    CHECK(std::fabs(y[19] - 0.5) < 1e-12);
+    check_close(y.subbuffer(30), Buffer::zeros(10), 0.0);
+    CHECK_FALSE(e.is_done());
+
+    CHECK(e.shape(1.0, false) == 0.0);
+    CHECK(e.is_done());
+}
+
+TEST_CASE("EnvelopeAdsr releases from the level it is at")
+{
+    // Let go half way up the attack, or half way down to a sustain of 0: the
+    // release lasts its 20 samples.
+    for(uint32 n_held : {5, 20})
+    {
+        EnvelopeAdsr e(100.0, 0.1, 0.2, 0.0, 0.2);
+
+        for(uint32 i = 0; i < n_held; ++i) e.shape(1.0, true);
+
+        Buffer y;
+        for(uint32 i = 0; i < 20; ++i) y << e.shape(1.0, false);
+
+        CHECK(std::fabs(y[9] - 0.25) < 1e-12);
+        CHECK(y[18] > 0.0);
+        CHECK(y[19] == 0.0);
+        CHECK(e.is_done());
+    }
 }

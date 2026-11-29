@@ -26,10 +26,6 @@
 //  GNU Library General Public License for more details.
 //
 //  You should have received a copy of the GNU General Public License
-//  along with this program; if not, write to the Free Software
-//  Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
-//
-//-----------------------------------------------------------------------------
 #pragma once
 
 #include <Nsound/Generator.h>
@@ -40,11 +36,17 @@ namespace Nsound
 class Buffer;
 
 //-----------------------------------------------------------------------------
-//! A Pulse Generator.
-//
-//! This class produces square pules at the given frequency for the given
-//! pulse width duration.  The pulse width can be specified in either
-//! miliseconds or percentage of the wavelength.
+//! A band limited Pulse Generator.
+//!
+//! Each wavelength is high for the pulse width and low for the rest of it.
+//! The pulse is drawn from a limited number of sine harmonics, so its flat
+//! parts ripple, and it is centered on zero: for a width of \f$w\f$ wavelengths
+//! it is near \f$1 - w\f$ when high and \f$-w\f$ when low.
+//!
+//! It is the difference of two sawtooth waves, one delayed by the pulse width,
+//! \f[ y(t) = \frac{saw(t) - saw(t - w)}{2} \f]
+//! so the width can change on every sample.  The harmonics above half the
+//! sample rate alias, keep n_harmonics times the frequency below it.
 //!
 class Pulse : public Generator
 {
@@ -53,110 +55,51 @@ class Pulse : public Generator
     enum PulseUnits
     {
         PULSE_SECONDS,
-        PULSE_PERCENT, // percentage of wavelength
+        PULSE_PERCENT, // fraction of the wavelength, 0 to 1
     };
 
     //! Creates a new Pulse Generator.
     //
-    //! \param sample_rate - the numer of samples per second to generate
-    //! \param pulse_width - either a time in msec or a percentage
-    //! \param untis - the units that the pulse_width are in (PULSE_SECONDS or
-    //!                PULSE_PERCENT)
+    //! \param sample_rate the number of samples per second to generate
+    //! \param pulse_width either a time in seconds or a fraction of the
+    //!                    wavelength, a width of nothing or of the whole
+    //!                    wavelength or more is silent
+    //! \param units the units pulse_width is in, PULSE_SECONDS or
+    //!              PULSE_PERCENT
+    //! \param n_harmonics the number of sine harmonics the pulse is drawn from
     Pulse(
         const float64 & sample_rate,
         const float64 & pulse_width,
-        const PulseUnits & units = PULSE_PERCENT);
+        const PulseUnits & units,
+        const int32 n_harmonics);
 
-    //! Sets the PulseUnits to units for this Pulse Generator.
+    //! Sets the units of the pulse widths.
     //
-    //! \param untis - the units that the pulse width is in (PULSE_SECONDS or
-    //!                PULSE_PERCENT)
+    //! \param units PULSE_SECONDS or PULSE_PERCENT
     void
     setUnits(const PulseUnits & units)
     {units_ = units;};
 
-    //! This is a real-time method for the Pulse generator.
+    using Generator::generate;
+    using Generator::generate2;
+
+    //! Returns the next sample, with the pulse width given at creation.
     //
     //! \param frequency \f$\left(f\right)\f$ the frequency in Hz
-    //! \return float64
-    //!
     float64
     generate(const float64 & frequency) override;
 
-    //! This is a real-time method for the Pulse generator.
+    //! Returns the next sample.
     //
     //! \param frequency \f$\left(f\right)\f$ the frequency in Hz
     //! \param pulse_width \f$\left(pw\right)\f$ the pulse width in PulseUnits
-    //! \return float64
-    //!
-    //! WARNING: the phase term is ignored!
     float64
     generate2(
         const float64 & frequency,
         const float64 & pulse_width) override;
 
-    using Generator::generate;
-
-    Buffer
-    generate2(
-        const float64 & duration,
-        const float64 & frequency,
-        const float64 & pulse_width) override;
-
-    //! This does nothing for now.
-    Buffer
-    generate(
-        const float64 & /* duration */,
-        const float64 & /* frequency */,
-        const float64 & /* pulse_width */){return Buffer();};
-
-    //! This does nothing for now.
-    Buffer
-    generate(
-        const float64 & /* duration */,
-        const float64 & /* frequency */,
-        const Buffer &  /* pulse_widths */){return Buffer();};
-
-    //! This does nothing for now.
-    Buffer
-    generate(
-        const float64 & /* duration */,
-        const Buffer &  /* frequencies */,
-        const Buffer &  /* pulse_widths */){return Buffer();};
-
-    //! This does nothing for now.
-    Buffer
-    generate2(
-        const float64 & /* duration */,
-        const float64 & /* frequency */,
-        const Buffer &  /* pulse_width */) override {return Buffer();};
-
-    //! This does nothing for now.
-    Buffer
-    generate2(
-        const float64 & /* duration */,
-        const Buffer &  /* frequency */,
-        const float64 & /* pulse_width */) override {return Buffer();};
-
-    //! This does nothing for now.
-    Buffer
-    generate2(
-        const float64 & /* duration */,
-        const Buffer &  /* frequency */,
-        const Buffer &  /* pulse_width */) override {return Buffer();};
-
-    void reset() override;
-
-    float64 riseTime()
-    {return rise_t_;};
-
-    float64 fallTime()
-    {return fall_t_;};
-
     protected:
 
-    float64    rise_t_ = 0.0;      //! The rising edge time for the pulse.
-    float64    fall_t_ = -1.0;      //! The falling edge time for the pulse.
     float64    pulse_width_; //! The default pulse width to use.
     PulseUnits units_;       //! The units the pulse width is in.
 

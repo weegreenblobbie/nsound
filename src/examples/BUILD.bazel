@@ -6,6 +6,7 @@ started with `bazel run` (see run_from_examples_dir.h), for example:
     bazel run //src/examples:mynameis
 """
 
+load("//bazel:cc_sources.bzl", "cc_sources")
 load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("@rules_python//python:defs.bzl", "py_binary", "py_library")
 
@@ -31,6 +32,43 @@ load("@rules_python//python:defs.bzl", "py_binary", "py_library")
     ]
 ]
 
+# fit_note.py fits additive synthesis to a recording of a note:
+#
+#     bazel run //src/examples:fit_note -- note.aif samples/fit/note
+py_library(
+    name = "fit_note_lib",
+    srcs = ["fit_note.py"],
+    imports = ["."],
+    visibility = ["//src/test:__pkg__"],
+    deps = [
+        "//src/python:Nsound",
+        "@nsound_pypi//numpy",
+    ],
+)
+
+py_binary(
+    name = "fit_note",
+    srcs = ["fit_note.py"],
+    main = "fit_note.py",
+    deps = [":fit_note_lib"],
+)
+
+# make_cello_table.py fits the cello recordings into src/Nsound/CelloTable.cc.
+py_library(
+    name = "make_cello_table_lib",
+    srcs = ["make_cello_table.py"],
+    imports = ["."],
+    visibility = ["//src/test:__pkg__"],
+    deps = [":fit_note_lib"],
+)
+
+py_binary(
+    name = "make_cello_table",
+    srcs = ["make_cello_table.py"],
+    main = "make_cello_table.py",
+    deps = [":make_cello_table_lib"],
+)
+
 # synth.py's sound, apart from its window.
 py_library(
     name = "synth_engine",
@@ -44,6 +82,20 @@ py_library(
     deps = ["//src/python:Nsound"],
 )
 
+# synth.py's window, for its test.
+py_library(
+    name = "synth_window",
+    srcs = ["synth.py"],
+    imports = ["."],
+    visibility = ["//src/test:__pkg__"],
+    deps = [
+        ":synth_engine",
+        ":synth_midi",
+        "//src/python:Nsound",
+        "@nsound_pypi//pygame",
+    ],
+)
+
 # synth.py, a synthesizer played with the mouse in a pygame window.  It uses
 # the Python module Bazel builds, which plays through portaudio:
 #
@@ -54,8 +106,24 @@ py_binary(
     main = "synth.py",
     deps = [
         ":synth_engine",
+        ":synth_midi",
         "//src/python:Nsound",
         "@nsound_pypi//matplotlib",
         "@nsound_pypi//pygame",
     ],
 )
+
+# synth.py's MIDI input.
+py_library(
+    name = "synth_midi",
+    srcs = ["synth_midi.py"],
+    imports = ["."],
+    visibility = ["//src/test:__pkg__"],
+    deps = [
+        ":synth_engine",
+        "//src/python:Nsound",
+    ],
+)
+
+# For //src/test:py_test_no_manual_memory.
+cc_sources()

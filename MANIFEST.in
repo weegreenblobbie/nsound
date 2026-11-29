@@ -1,5 +1,6 @@
 include *
 recursive-include src *
+recursive-include third_party *
 global-exclude *.log
 global-exclude *.pyc
 global-exclude *.wav

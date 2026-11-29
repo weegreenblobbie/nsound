@@ -31,6 +31,7 @@
 //
 //-----------------------------------------------------------------------------
 
+#include <Nsound/AiffFile.h>
 #include <Nsound/Nsound.h>
 
 #include <Nsound/AudioStream.h>
@@ -1488,6 +1489,13 @@ Buffer &
 Nsound::
 operator<<(Buffer & lhs, const char * rhs)
 {
+    if(AiffFile::isAiff(rhs))
+    {
+        AiffFile::read(rhs, lhs);
+
+        return lhs;
+    }
+
     BufferPointerVector b_vector;
 
     b_vector.push_back(&lhs);
@@ -1513,7 +1521,14 @@ AudioStream &
 Nsound::
 operator<<(AudioStream & lhs, const char * rhs)
 {
-    Wavefile::read(rhs, nullptr, &lhs, nullptr);
+    if(AiffFile::isAiff(rhs))
+    {
+        AiffFile::read(rhs, lhs);
+    }
+    else
+    {
+        Wavefile::read(rhs, nullptr, &lhs, nullptr);
+    }
 
     return lhs;
 }

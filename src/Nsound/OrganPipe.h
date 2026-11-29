@@ -38,6 +38,7 @@
 #pragma once
 
 #include <Nsound/Instrument.h>
+#include <Nsound/Sine.h>
 
 namespace Nsound
 {
@@ -49,15 +50,13 @@ class Buffer;
 //-----------------------------------------------------------------------------
 //!  Class OrganPipe
 //
-//! Based on a Csound Pipe Organ by Hons Mikelson.
-//!
-//! source: http://www.csounds.com/mikelson/
-//!
-//! "A Csound Halloween"  hallown.orc hallown.sco
+//! Additive synthesis of a pipe organ's principal stop: sine harmonics whose
+//! volumes and phases were fitted to the steady sound of each of its keys.  A
+//! note between two keys interpolates between their values.
 //
 class OrganPipe : public Instrument
 {
-    public:
+public:
 
     //! Creates an OrganPipe
     OrganPipe(const float64 & sample_rate);
@@ -66,7 +65,8 @@ class OrganPipe : public Instrument
     AudioStream play() override;
 
     //! Plays a static note for this instrument.
-    AudioStream play(const float64 & duration, const float64 & frequency) override;
+    AudioStream play(
+        const float64 & duration, const float64 & frequency) override;
 
     //! Static play method.
     AudioStream play(
@@ -78,10 +78,14 @@ class OrganPipe : public Instrument
     std::string getInfo() const override
     {
         return
-            "Nsound::OrganPipe by Nick Hilton on 2009-10-25\n"
-            "Simulates a Pipe Organ.  Based on a Csound Pipe Organ.\n"
-            "source: http://www.csounds.com/mikelson/hallown.orc\n";
+            "Nsound::OrganPipe by Nick Hilton\n"
+            "Simulates a pipe organ's principal stop, fitted to the pipe organ\n"
+            "of Friesach, Austria, sampled by Piotr Grabowski.\n";
     };
+
+protected:
+
+    Sine _sine;
 
 };
 

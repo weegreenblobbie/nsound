@@ -629,6 +629,15 @@ class Generator
     void
     syncSlaves();
 
+    //! Counts this sample, and starts over if the sync master said to.
+    void
+    restartIfSynced();
+
+    //! Moves the sync position on by frequency, and tells the slaves to
+    //! restart when it passes the end of a wavelength.
+    void
+    advanceSync(const float64 & frequency);
+
     bool is_realtime_ = false;
 
     float64  last_frequency_ = 0.0;  //! Used for phase offset adjustment.

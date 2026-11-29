@@ -36,6 +36,7 @@
 #include <Nsound/AudioBackend.h>
 #include <Nsound/AudioBackendType.h>
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -146,7 +147,7 @@ class AudioPlayback
     uint32 channels_;
     uint32 bits_per_sample_;
 
-    AudioBackend * backend_;
+    std::unique_ptr<AudioBackend> backend_;
 
     static AudioBackendType backend_type_;
 }; // AudioPlayback

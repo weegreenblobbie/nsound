@@ -39,14 +39,20 @@ import Nsound as ns
 
 import synth_engine as engine
 import synth_instruments as instruments
+import synth_midi
 
 #------------------------------------------------------------------------------
 # Globals
 
 SR = engine.SR
 CHANNELS = 2
-N_BUFFERS = 3
+WINDOWS = sys.platform == "win32"
+# On Windows the sound plays with low latency by default, through WASAPI.
+HOST_API = "wasapi" if WINDOWS else None
+N_BUFFERS = 4 if WINDOWS else 3
 CHUNK = 0.01 # The seconds of sound made per read of the controls
+# The longest the window waits for an event before reading the MIDI devices.
+MIDI_WAIT_MS = 1
 
 LO_T = 0.01
 HI_T = 0.10 # Higher latency for non-JACK
@@ -81,17 +87,20 @@ PARAMETER_BARS = tuple(
     pygame.Rect(PAD_SIZE + 20, 92 + 52 * i, PANEL_WIDTH - 40, 18)
     for i in range(instruments.MAX_PARAMETERS))
 CHORD_BOX = pygame.Rect(GLOBAL_LEFT + 20, 30, PANEL_WIDTH - 40, ROW_HEIGHT)
-SNAP_BOX = pygame.Rect(GLOBAL_LEFT + 20, 68, 18, 18)
-ARPEGGIO_BOX = pygame.Rect(GLOBAL_LEFT + 20, 94, 18, 18)
-TEMPO_BAR = pygame.Rect(GLOBAL_LEFT + 20, 140, PANEL_WIDTH - 40, 18)
+SNAP_BOX = pygame.Rect(GLOBAL_LEFT + 20, 64, 18, 18)
+ARPEGGIO_BOX = pygame.Rect(GLOBAL_LEFT + 20, 86, 18, 18)
+# The keys' arpeggio's check boxes, side by side below its own.
+PER_KEY_BOX = pygame.Rect(GLOBAL_LEFT + 30, 106, 18, 18)
+LOCK_BOX = pygame.Rect(GLOBAL_LEFT + 116, 106, 18, 18)
+TEMPO_BAR = pygame.Rect(GLOBAL_LEFT + 20, 148, PANEL_WIDTH - 40, 18)
 # A button for each note value: five in a row, then the triplets below the
 # notes they divide, 1/8 and 1/16.
 NOTE_BOXES = tuple(
-    pygame.Rect(GLOBAL_LEFT + 10 + 40 * column, 186 + 26 * row, 38, 22)
+    pygame.Rect(GLOBAL_LEFT + 10 + 40 * column, 190 + 26 * row, 38, 22)
     for row, column in [(0, i) for i in range(5)] + [(1, 3), (1, 4)])
 # A slider for each chord note's level, the root's on top.
 LEVEL_BARS = tuple(
-    pygame.Rect(GLOBAL_LEFT + 82, 268 + 32 * i, 68, 18)
+    pygame.Rect(GLOBAL_LEFT + 82, 270 + 32 * i, 68, 18)
     for i in range(engine.N_VOICES))
 
 # The envelope's, filter's and chorus's sliders: Controls field, label, ends, and
@@ -234,17 +243,36 @@ class BackgroundNotes(instruments.NoteCache):
 
     def get(self, key):
         """Returns the note, or None while it is being rendered."""
+        self._receive()
+
+        return super().get(key)
+
+    def render_ahead(self, keys):
+        """Asks for the first of keys' notes that isn't here, once the renderer
+        has nothing else to do, so a note asked for by get() waits for one at
+        most.
+        """
+        self._receive()
+
+        if self.asked:
+            return
+
+        for key in keys:
+            if key not in self.notes:
+                self.request(key)
+                return
+
+    def _receive(self):
+        """Keeps the notes the renderer has sent."""
         while True:
             try:
                 done, channels, loop_start = self.results.get_nowait()
             except queue.Empty:
-                break
+                return
 
             self.asked.discard(done)
             channels = tuple(ns.Buffer(samples) for samples in channels)
             self.put(done, instruments.Note(channels, loop_start))
-
-        return super().get(key)
 
     def request(self, key):
         """Asks the renderer for a note, once, if it isn't too busy."""
@@ -277,7 +305,8 @@ def worker(
 
     print_settings(playback, n_buffers, t, chunk)
 
-    voices = engine.Synth(BackgroundNotes(requests, results))
+    notes = BackgroundNotes(requests, results)
+    voices = engine.Synth(notes)
 
     # Tell the main thread we succeeded in initializing our
     # nsound objects.
@@ -308,9 +337,11 @@ def worker(
         with shared.get_lock():
             controls = engine.Controls.from_list(shared[:])
 
-        pressed = controls.presses != voices.presses
+        asked = voices.is_asked(controls)
 
-        if not (playing or controls.held or pressed):
+        if not (playing or asked):
+            # Only while silent, as taking a note in could make a chunk late.
+            notes.render_ahead(engine.keys_ahead(controls))
             time.sleep(0.002)
             continue
 
@@ -332,7 +363,7 @@ def worker(
         if DEBUG_RECORD:
             aout << temp
 
-        if controls.held or pressed or not voices.is_silent():
+        if asked or not voices.is_silent():
             silence_left = tail_seconds
             continue
 
@@ -407,13 +438,15 @@ class Window:
         self.cursor = None          # The mouse's position on the pad
         self.menu_box = None        # The box whose list is showing
         self.sliding = None         # The slider's bar being dragged
+        self.midi = synth_midi.MidiKeys()
         self.reset()
 
     def reset(self):
         """Puts every setting back to its default, keeps the instrument."""
         self.controls = engine.Controls(
             instrument=self.controls.instrument,
-            presses=self.controls.presses)
+            presses=self.controls.presses,
+            keys=self.controls.keys)
 
         every = range(len(instruments.INSTRUMENTS))
 
@@ -449,6 +482,17 @@ class Window:
             if self.sliding:
                 self._slide(event.pos[0])
 
+    def handle_midi(self, message):
+        """Updates the controls for a MIDI message, returns True if it changed
+        them.
+        """
+        changed = self.midi.handle(message)
+
+        if changed:
+            self.controls.keys = tuple(self.midi.voices.keys)
+
+        return changed
+
     def _press(self, pos):
         """Handles the left button going down at pos."""
         # An open list covers what is under it, a click closes it.
@@ -477,6 +521,14 @@ class Window:
 
         elif self._row(ARPEGGIO_BOX).collidepoint(pos):
             self.controls.arpeggio = not self.controls.arpeggio
+
+        elif self._row(PER_KEY_BOX, 80).collidepoint(pos):
+            if self.controls.arpeggio:
+                self.controls.per_key = not self.controls.per_key
+
+        elif self._row(LOCK_BOX, 100).collidepoint(pos):
+            if self.controls.arpeggio and self.controls.per_key:
+                self.controls.lock_beat = not self.controls.lock_beat
 
         elif RESET_BOX.collidepoint(pos):
             self.reset()
@@ -609,9 +661,9 @@ class Window:
         return [instrument.name for instrument in instruments.INSTRUMENTS]
 
     @staticmethod
-    def _row(box):
-        """Returns the area of a check box and its label."""
-        return pygame.Rect(box.left, box.top, PANEL_WIDTH - 40, box.height)
+    def _row(box, width=PANEL_WIDTH - 40):
+        """Returns the area, width wide, of a check box and its label."""
+        return pygame.Rect(box.left, box.top, width, box.height)
 
     @staticmethod
     def _menu_item(box, i):
@@ -677,15 +729,25 @@ class Window:
         self._draw_selector(
             surface, font, CHORD_BOX, engine.CHORDS[self.controls.chord][0])
 
-        for box, checked, label in (
-                (SNAP_BOX, self.controls.snap, "Snap to Semitones"),
-                (ARPEGGIO_BOX, self.controls.arpeggio, "Arpeggio")):
+        arpeggio = self.controls.arpeggio
+
+        # Each check box's, and whether it does anything, else it is greyed.
+        for box, checked, label, used in (
+                (SNAP_BOX, self.controls.snap, "Snap to Semitones", True),
+                (ARPEGGIO_BOX, arpeggio, "Arpeggio", True),
+                (PER_KEY_BOX, self.controls.per_key, "Per key", arpeggio),
+                (LOCK_BOX, self.controls.lock_beat, "Lock beat",
+                    arpeggio and self.controls.per_key)):
             pygame.draw.rect(surface, BOX_COLOR, box)
 
             if checked:
-                pygame.draw.rect(surface, ACCENT_COLOR, box.inflate(-8, -8))
+                pygame.draw.rect(
+                    surface, ACCENT_COLOR if used else IDLE_COLOR,
+                    box.inflate(-8, -8))
 
-            write(label, (box.right + 8, box.top + 2))
+            surface.blit(
+                font.render(label, True, TEXT_COLOR if used else IDLE_COLOR),
+                (box.right + 8, box.top + 2))
 
         write(
             "Tempo: %.0f BPM" % self.controls.tempo,
@@ -777,10 +839,12 @@ class Window:
         write("Filter", (EFFECT_LEFT + 20, 210))
         write("Chorus", (CHORUS_LEFT + 20, 10))
 
-        # An instrument's own envelope leaves the envelope's sliders unused.
+        # An instrument's own envelope, like a real-time instrument's, leaves the
+        # envelope's sliders unused.
         envelope = ("attack", "decay", "sustain", "release")
         own = engine.envelope_settings(self.controls) == (
             self._instrument().envelope)
+        built_in = self._instrument().realtime is not None
 
         for bar, effect in zip(EFFECT_BARS, EFFECTS):
             field, label = effect[:2]
@@ -790,6 +854,8 @@ class Window:
             # It shows the instrument's value, and keeps its own for later.
             if own and field in envelope:
                 value = self._instrument().envelope[envelope.index(field)]
+                color = IDLE_COLOR
+            elif built_in and field in envelope:
                 color = IDLE_COLOR
 
             if field == "cutoff":
@@ -899,10 +965,10 @@ running, you will get undefined behavior""")
     parser.add_argument(
         '--host-api',
         dest    = 'host_api',
-        default = None,
+        default = HOST_API,
         help    = """The portaudio host API to play through, with low latency,
-e.g. wasapi, wdm-ks or mme.  ns_playback lists them, "windows " can be left
-off and case doesn't matter""")
+e.g. wasapi, wdm-ks or mme, by default wasapi on Windows.  ns_playback lists
+them, "windows " can be left off and case doesn't matter""")
 
     parser.add_argument(
         '--buffer',
@@ -935,7 +1001,49 @@ default: smaller follows the mouse sooner, too small crackles""" % CHUNK)
         help    = """Print the render times and playback counters every %g s of
 sound and at each release""" % REPORT_SECONDS)
 
+    parser.add_argument(
+        '--list-midi',
+        dest    = 'list_midi',
+        default = False,
+        action  = 'store_true',
+        help    = """List the MIDI input devices, then quit""")
+
+    parser.add_argument(
+        '--midi',
+        dest    = 'midi',
+        default = [],
+        action  = 'append',
+        metavar = 'NAME',
+        help    = """A MIDI input device to play from, or to monitor, any with
+NAME in its name, case doesn't matter.  Repeat it for more.  By default all of
+them""")
+
+    parser.add_argument(
+        '--midi-monitor',
+        dest    = 'midi_monitor',
+        default = False,
+        action  = 'store_true',
+        help    = """Print the messages of the --midi devices, by default all of
+them, until Ctrl+C""")
+
     args = parser.parse_args()
+
+    if args.list_midi:
+        names = [name for _, name in synth_midi.input_devices()]
+        print("\n".join(names) or "No MIDI input devices found.")
+        return
+
+    try:
+        devices = synth_midi.find_devices(args.midi)
+    except ValueError as error:
+        parser.error(str(error))
+
+    if args.midi_monitor:
+        if not devices:
+            parser.error("no MIDI input devices found")
+
+        synth_midi.monitor(devices)
+        return
 
     # Low latency
 
@@ -989,6 +1097,11 @@ sound and at each release""" % REPORT_SECONDS)
     if not good:
         sys.exit(1)
 
+    # After the processes start, so they don't take a copy of the open devices.
+    inputs = [synth_midi.MidiInput(*device) for device in devices]
+    names = ", ".join(device.name for device in inputs)
+    print("MIDI input: %s" % (names or "none, playing with the mouse only"))
+
     # Init only the display and fonts, otherwise when using JACK Audio
     # Connection Kit, pygame won't exit cleanly.
     pygame.display.init()
@@ -1003,14 +1116,32 @@ sound and at each release""" % REPORT_SECONDS)
     pygame.key.set_repeat()
 
     main_loop = True
+    redraw = True
+
+    # With MIDI devices, the wait for an event ends in time to read them.
+    wait = MIDI_WAIT_MS if inputs else 0
 
     while main_loop:
 
-        window.draw(screen, font)
-        pygame.display.flip()
+        if redraw:
+            window.draw(screen, font)
+            pygame.display.flip()
+
+        events = [
+            event
+            for event in [pygame.event.wait(wait)] + pygame.event.get()
+            if event.type != pygame.NOEVENT]
+        redraw = bool(events)
+
+        # Each message, so a quick press and release is seen.
+        for device in inputs:
+            for message in device.read():
+                if window.handle_midi(message):
+                    with shared.get_lock():
+                        shared[:] = window.controls.to_list()
 
         # Handle every waiting event before drawing again.
-        for event in [pygame.event.wait()] + pygame.event.get():
+        for event in events:
 
             if event.type == pygame.KEYDOWN:
 
@@ -1034,6 +1165,10 @@ sound and at each release""" % REPORT_SECONDS)
     p.join()
     requests.put(None)
     renderer.join()
+
+    for device in inputs:
+        device.close()
+
     pygame.quit()
     print("Goodbye!")
 

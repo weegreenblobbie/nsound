@@ -50,19 +50,7 @@ float64
 GeneratorDecay::
 generate2(const float64 & frequency, const float64 & alpha)
 {
-    ++sync_count_;
-
-    if(sync_is_slave_ && !sync_vector_.empty())
-    {
-        uint32 sync_count = sync_vector_.front();
-
-        if(sync_count_ == sync_count)
-        {
-            sync_vector_.erase(sync_vector_.begin());
-            position_ = 0;
-            sync_pos_ = 0;
-        }
-    }
+    restartIfSynced();
 
     float64 t = sync_pos_ / sample_rate_;
 

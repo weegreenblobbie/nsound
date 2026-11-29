@@ -9,6 +9,8 @@ import unittest
 sys.path.append(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples"))
 
+import Nsound as ns
+
 import synth_chorus
 import synth_engine as engine
 import synth_instruments as instruments
@@ -65,6 +67,43 @@ class TestNotes(unittest.TestCase):
         # The last semitone inside each range.
         self.assertEqual(engine.root_note(1.0, True, granulator), 99.0)
 
+    def test_voice_notes_default_to_the_root(self):
+        """One note, at the pad's height, rendered at the nearest semitone."""
+        notes = engine.voice_notes(engine.Controls(y=0.26))
+
+        self.assertEqual(len(notes), 1)
+        self.assertEqual(notes[0].pitch, engine.root_note(0.26, False))
+        self.assertEqual(notes[0].semitone, 40)
+
+    def test_voice_notes_of_a_chord(self):
+        """From the root up, gliding or snapped to semitones."""
+        controls = engine.Controls(y=0.27, chord=NAMES.index("Maj7"))
+        root = engine.root_note(0.27, False)
+
+        notes = engine.voice_notes(controls)
+
+        self.assertEqual(
+            [note.pitch for note in notes],
+            [root, root + 4, root + 7, root + 11])
+        self.assertEqual([note.semitone for note in notes], [41, 45, 48, 52])
+
+        controls.snap = True
+
+        self.assertEqual(
+            [note.pitch for note in engine.voice_notes(controls)],
+            [41.0, 45.0, 48.0, 52.0])
+
+    def test_voice_notes_semitones_follow_a_root_inside_the_range(self):
+        """At the bottom the root's semitone is the lowest one on the pad."""
+        controls = engine.Controls(y=0.0, chord=NAMES.index("Minor"))
+
+        notes = engine.voice_notes(controls)
+
+        self.assertEqual(
+            [note.pitch for note in notes],
+            [engine.LOW_NOTE + offset for offset in (0, 3, 7)])
+        self.assertEqual([note.semitone for note in notes], [28, 31, 35])
+
     def test_controls_round_trip(self):
         """Controls survive the list the processes share."""
         controls = engine.Controls(
@@ -98,7 +137,7 @@ class TestSynth(unittest.TestCase):
 
     def assert_gains(self, expected):
         """Checks each voice's volume."""
-        for gain, value in zip(self.synth.gains, expected):
+        for gain, value in zip(self.synth.mouse.gains, expected):
             self.assertAlmostEqual(gain, value)
 
     def test_default_is_the_root_alone(self):
@@ -109,7 +148,7 @@ class TestSynth(unittest.TestCase):
 
         self.assert_gains([1.0, 0.0, 0.0, 0.0])
         self.assertAlmostEqual(
-            self.synth.frequencies[0],
+            self.synth.mouse.frequencies[0],
             engine.note_frequency(engine.root_note(0.5, False)))
         self.assertGreater(peak(sound), 0.01)
 
@@ -122,7 +161,7 @@ class TestSynth(unittest.TestCase):
 
         root = engine.note_frequency(engine.root_note(0.5, False))
 
-        for frequency, offset in zip(self.synth.frequencies, (0, 4, 7, 11)):
+        for frequency, offset in zip(self.synth.mouse.frequencies, (0, 4, 7, 11)):
             self.assertAlmostEqual(frequency, root * 2.0 ** (offset / 12.0))
 
         self.assertGreater(peak(sound), 0.01)
@@ -181,9 +220,9 @@ class TestSynth(unittest.TestCase):
 
         root = engine.note_frequency(engine.root_note(0.75, False))
 
-        self.assertAlmostEqual(self.synth.frequencies[0], root)
+        self.assertAlmostEqual(self.synth.mouse.frequencies[0], root)
         self.assertAlmostEqual(
-            self.synth.frequencies[2], root * 2.0 ** (7 / 12.0))
+            self.synth.mouse.frequencies[2], root * 2.0 ** (7 / 12.0))
 
     def test_fewer_notes_fade_a_voice_out(self):
         """Changing to a three note chord silences the fourth voice."""
@@ -201,7 +240,7 @@ class TestSynth(unittest.TestCase):
 
         sound = self.render()
 
-        self.assertAlmostEqual(self.synth.envelope.level, 0.8)
+        self.assertAlmostEqual(self.synth.mouse.envelope.level, 0.8)
         self.assertGreater(peak(sound), 0.0)
 
         self.render(4)
@@ -214,13 +253,13 @@ class TestSynth(unittest.TestCase):
     def test_release_keeps_the_pitch(self):
         """The mouse's position is ignored while the sound fades."""
         self.render()
-        before = list(self.synth.frequencies)
+        before = list(self.synth.mouse.frequencies)
 
         self.controls.held = False
         self.controls.y = 0.9
         self.render()
 
-        self.assertEqual(self.synth.frequencies, before)
+        self.assertEqual(self.synth.mouse.frequencies, before)
 
     def test_quick_click_sounds(self):
         """A press released before the sound saw it still plays."""
@@ -242,7 +281,7 @@ class TestSynth(unittest.TestCase):
 
         for _ in range(40):
             self.render()
-            playing.append(self.synth.gains.index(1.0))
+            playing.append(self.synth.mouse.gains.index(1.0))
 
         self.assertEqual(
             playing, [0] * 10 + [1] * 10 + [2] * 10 + [0] * 10)
@@ -262,7 +301,7 @@ class TestSynth(unittest.TestCase):
             self.render(50)
 
             self.assertAlmostEqual(
-                self.synth.arpeggio_position, steps[name], msg=name)
+                self.synth.mouse.arpeggio_position, steps[name], msg=name)
 
     def test_arpeggio_steps_inside_a_chunk(self):
         """A step starts on its own sample, not at the next chunk."""
@@ -286,7 +325,7 @@ class TestSynth(unittest.TestCase):
         # 14400 samples: two whole steps and part of the third.
         self.assertEqual(sound.getLength(), 14400)
         self.assert_gains([0.0, 0.0, 1.0, 0.0])
-        self.assertAlmostEqual(self.synth.arpeggio_position, 2.4)
+        self.assertAlmostEqual(self.synth.mouse.arpeggio_position, 2.4)
 
     def test_arpeggio_restarts_on_press(self):
         """A new press starts at the root."""
@@ -477,7 +516,7 @@ class TestNotePlayer(unittest.TestCase):
         """Returns the MIDI note each position last started, or None."""
         return [
             trigger and trigger[0].note
-            for trigger in self.synth.player.triggers]
+            for trigger in self.synth.mouse.player.triggers]
 
     def test_output_is_stereo(self):
         """A panned note reaches only its side of the output."""
@@ -533,7 +572,7 @@ class TestNotePlayer(unittest.TestCase):
 
         for chunk in range(chunks):
             self.render()
-            note = self.synth.player.playing[0]
+            note = self.synth.mouse.player.playing[0]
 
             if note is not None and note is not last:
                 started.append(chunk)
@@ -554,35 +593,35 @@ class TestNotePlayer(unittest.TestCase):
         self.start(GUITAR)
         self.render(13)
 
-        self.assertEqual(self.synth.player.playing[0].position, 240)
+        self.assertEqual(self.synth.mouse.player.playing[0].position, 240)
 
     def test_struck_note_moves_on_the_next_beat(self):
         """Moving doesn't hit between beats, the next hit has the pitch."""
         self.start(GUITAR, tempo=150.0)
         self.render(3)
-        first = self.synth.player.playing[0]
+        first = self.synth.mouse.player.playing[0]
 
         self.controls.y = 0.75
         # The beat's 9th chunk, the old hit goes on.
         self.render(6)
 
-        self.assertIs(self.synth.player.playing[0], first)
+        self.assertIs(self.synth.mouse.player.playing[0], first)
 
         # Into the next beat.
         self.render(2)
 
         self.assertEqual(
-            self.synth.player.playing[0].number,
+            self.synth.mouse.player.playing[0].number,
             int(engine.root_note(0.75, True)))
 
     def test_struck_chord_hits_together(self):
         """Every note of a chord hits on each beat."""
         self.start(GUITAR, chord=NAMES.index("Major"), tempo=150.0)
         self.render()
-        first = list(self.synth.player.playing[:3])
+        first = list(self.synth.mouse.player.playing[:3])
         self.render(10)
 
-        for old, new in zip(first, self.synth.player.playing[:3]):
+        for old, new in zip(first, self.synth.mouse.player.playing[:3]):
             self.assertIsNot(old, new)
             self.assertEqual(new.position, 480)
 
@@ -614,7 +653,7 @@ class TestNotePlayer(unittest.TestCase):
 
         self.assertEqual(self.keys(), [root, root + 3, root + 7, None])
 
-        for playing in self.synth.player.playing[:3]:
+        for playing in self.synth.mouse.player.playing[:3]:
             self.assertAlmostEqual(playing.gain, 1 / 3)
 
     def test_moving_plays_the_new_note(self):
@@ -628,9 +667,9 @@ class TestNotePlayer(unittest.TestCase):
 
         # From the repeating part, there's no new attack.
         self.assertEqual(
-            self.synth.player.playing[0].position,
+            self.synth.mouse.player.playing[0].position,
             instruments.LOOP_START + 480)
-        self.assertEqual(self.synth.player.fading, [])
+        self.assertEqual(self.synth.mouse.player.fading, [])
 
     def test_arpeggio_strikes_each_note(self):
         """Each step starts the next note of the chord."""
@@ -642,7 +681,7 @@ class TestNotePlayer(unittest.TestCase):
         for chunks in (1, 10, 10):
             self.render(chunks)
             sounding = [
-                i for i, playing in enumerate(self.synth.player.playing)
+                i for i, playing in enumerate(self.synth.mouse.player.playing)
                 if playing]
             started.append((sounding, self.keys()[sounding[-1]] - root))
 
@@ -667,13 +706,13 @@ class TestNotePlayer(unittest.TestCase):
         """Changing the tempo while held leaves the note alone."""
         self.start(GUITAR, note_value=2)
         self.render(5)
-        position = self.synth.player.playing[0].position
+        position = self.synth.mouse.player.playing[0].position
 
         self.controls.tempo = 90.0
         self.render()
 
         self.assertEqual(
-            self.synth.player.playing[0].position, position + 480)
+            self.synth.mouse.player.playing[0].position, position + 480)
 
     def test_held_note_takes_a_new_setting(self):
         """Changing a parameter while held changes the note playing."""
@@ -682,16 +721,16 @@ class TestNotePlayer(unittest.TestCase):
         self.controls.param1 = 1.2
         self.render()
 
-        self.assertEqual(self.synth.player.triggers[0][0].values[0], 1.2)
+        self.assertEqual(self.synth.mouse.player.triggers[0][0].values[0], 1.2)
         self.assertEqual(
-            self.synth.player.playing[0].position,
+            self.synth.mouse.player.playing[0].position,
             instruments.LOOP_START + 480)
 
     def test_held_note_glides_without_snapping(self):
         """The pitch follows the mouse between semitones."""
         self.start(CLARINET, snap=False)
         self.render(2)
-        note = self.synth.player.playing[0]
+        note = self.synth.mouse.player.playing[0]
 
         exact = engine.root_note(0.5, False)
         self.assertNotAlmostEqual(exact, round(exact), 2)
@@ -704,7 +743,7 @@ class TestNotePlayer(unittest.TestCase):
         self.render()
 
         moved = engine.root_note(0.503, False)
-        self.assertIs(self.synth.player.playing[0], note)
+        self.assertIs(self.synth.mouse.player.playing[0], note)
         self.assertAlmostEqual(note.rate, 2 ** ((moved - note.number) / 12))
         self.assertNotAlmostEqual(note.position - before, 480.0, 1)
 
@@ -713,8 +752,8 @@ class TestNotePlayer(unittest.TestCase):
         self.start(CLARINET)
         self.render(3)
 
-        self.assertEqual(self.synth.player.playing[0].rate, 1.0)
-        self.assertEqual(self.synth.player.playing[0].position, 3 * 480)
+        self.assertEqual(self.synth.mouse.player.playing[0].rate, 1.0)
+        self.assertEqual(self.synth.mouse.player.playing[0].position, 3 * 480)
 
     def test_held_note_glides_while_the_next_is_rendered(self):
         """A far move bends the note playing until the new one arrives."""
@@ -723,12 +762,12 @@ class TestNotePlayer(unittest.TestCase):
         self.render()
         notes.finish()
         self.render()
-        old = self.synth.player.playing[0]
+        old = self.synth.mouse.player.playing[0]
 
         self.controls.y = 0.6
         sound = self.render()
 
-        self.assertIs(self.synth.player.playing[0], old)
+        self.assertIs(self.synth.mouse.player.playing[0], old)
         self.assertAlmostEqual(
             old.rate,
             2 ** ((engine.root_note(0.6, False) - old.number) / 12))
@@ -738,7 +777,7 @@ class TestNotePlayer(unittest.TestCase):
         """A struck note is bent when struck, not after."""
         self.start(GUITAR, snap=False, note_value=2)
         self.render()
-        note = self.synth.player.playing[0]
+        note = self.synth.mouse.player.playing[0]
         rate = note.rate
         self.assertNotEqual(rate, 1.0)
 
@@ -785,7 +824,7 @@ class TestNotePlayer(unittest.TestCase):
         self.controls.instrument = instruments.BEBOT
         self.render()
 
-        self.assertTrue(self.synth.player.is_silent())
+        self.assertTrue(self.synth.mouse.player.is_silent())
         self.assertFalse(self.synth.is_silent())
 
 
@@ -1130,12 +1169,12 @@ class TestGranulator(unittest.TestCase):
         """Moving changes the grains that start afterwards."""
         self.start(rate=25.0, y=1.0)
         self.render()
-        first = self.synth.granulator.newest[0]
+        first = self.synth.mouse.granulator.newest[0]
 
         self.controls.y = 0.8
         # Into the second grain, 1920 samples after the first.
         self.render(4)
-        newest = self.synth.granulator.newest[0]
+        newest = self.synth.mouse.granulator.newest[0]
 
         # A lower pitch's grain is longer.
         self.assertGreater(newest.getLength(), first.getLength())
@@ -1147,7 +1186,7 @@ class TestGranulator(unittest.TestCase):
 
         played = self.render(6)
 
-        grain = self.synth.granulator.newest[0].toList()
+        grain = self.synth.mouse.granulator.newest[0].toList()
         self.assertGreater(len(grain), 960)
 
         # After the attack's ramps, the sound is the grain's: grains that
@@ -1160,7 +1199,7 @@ class TestGranulator(unittest.TestCase):
         self.start(rate=40.0, waves=30.0, y=0.0)
         self.render(400)
 
-        self.assertLess(self.synth.granulator.mixed[0].getLength(), 100000)
+        self.assertLess(self.synth.mouse.granulator.mixed[0].getLength(), 100000)
 
     def test_loudness_stays_within_full_scale(self):
         """Hundreds of overlapping grains don't clip."""
@@ -1192,7 +1231,7 @@ class TestGranulator(unittest.TestCase):
         self.render(15)
 
         sounding = [
-            mixed.getLength() > 0 for mixed in self.synth.granulator.mixed]
+            mixed.getLength() > 0 for mixed in self.synth.mouse.granulator.mixed]
 
         self.assertEqual(sounding, [False, True, False, False])
 
@@ -1250,7 +1289,7 @@ class TestPiano(unittest.TestCase):
 
         for chunk in range(80):
             self.render()
-            levels.append(self.synth.envelope.level)
+            levels.append(self.synth.mouse.envelope.level)
 
         # 10 ms chunks: half way up, full, then sustaining.
         self.assertAlmostEqual(levels[9], 0.5)
@@ -1267,7 +1306,7 @@ class TestPiano(unittest.TestCase):
         self.start(own=False, attack=1.0)
         self.render(10)
 
-        self.assertAlmostEqual(self.synth.envelope.level, 0.1)
+        self.assertAlmostEqual(self.synth.mouse.envelope.level, 0.1)
 
     def test_chord_glides(self):
         """Without snapping every note follows the mouse."""
@@ -1280,7 +1319,7 @@ class TestPiano(unittest.TestCase):
             0.7, False, NOTE_INSTRUMENTS["Piano"]))
 
         for frequency, offset in zip(
-                self.synth.oscillators.frequencies, (0, 4, 7)):
+                self.synth.mouse.oscillators.frequencies, (0, 4, 7)):
             self.assertAlmostEqual(frequency, root * 2 ** (offset / 12.0))
 
 
@@ -1483,6 +1522,645 @@ class TestChorus(unittest.TestCase):
                 synth.render(controls, CHUNK)
 
             self.assertTrue(synth.is_silent(), name)
+
+
+CELLO = NOTE_INSTRUMENTS["Cello"]
+
+
+class TestRealtime(unittest.TestCase):
+    """The Cello, a real-time instrument."""
+
+    def start(self, **settings):
+        """Makes a Synth with a key held on the Cello."""
+        self.synth = engine.Synth()
+        self.controls = controls_for(CELLO, **settings)
+
+    def play(self, seconds):
+        """Returns the left side of the next seconds of sound."""
+        out = ns.Buffer()
+
+        for _ in range(round(seconds / CHUNK)):
+            out << self.synth.render(self.controls, CHUNK)[0]
+
+        return out
+
+    def test_held_until_released(self):
+        """It goes on while held, then its release ends it."""
+        self.start()
+        self.play(3.0)
+
+        self.assertGreater(peak(self.play(0.2)), 0.02)
+
+        self.controls.held = False
+
+        self.assertGreater(peak(self.play(0.2)), 0.02)
+        self.play(1.0)
+        self.assertTrue(self.synth.is_silent())
+        self.assertEqual(peak(self.play(0.1)), 0.0)
+
+    def test_its_own_envelope(self):
+        """The envelope sliders don't shape it."""
+        self.start()
+        usual = self.play(0.5)
+
+        self.start(attack=2.0, decay=0.1, sustain=0.1)
+
+        self.assertEqual(peak(self.play(0.5) - usual), 0.0)
+
+    def test_shared_filter(self):
+        """The cutoff filters it."""
+        self.start()
+        bright = self.play(0.5)
+
+        self.start(cutoff=100.0)
+
+        self.assertGreater(peak(self.play(0.5) - bright), 0.02)
+
+    def test_chord_notes_and_levels(self):
+        """Each of the chord's notes plays, at its level."""
+        self.start(chord=1)
+        chord = self.play(0.3)
+
+        self.start(chord=1, level2=0.0, level3=0.0)
+        root = self.play(0.3)
+
+        self.assertGreater(peak(chord - root), 0.02)
+
+        self.start(chord=1, level1=0.0, level2=0.0, level3=0.0)
+
+        self.assertEqual(peak(self.play(0.3)), 0.0)
+
+    def test_arpeggio_starts_each_step(self):
+        """A note repeats at each step, with a rest between."""
+        # A half note lasts 2 s at 60 beats a minute, its gate half of it.
+        self.start(arpeggio=True, tempo=60.0, note_value=1)
+        self.play(1.8)
+
+        self.assertEqual(peak(self.play(0.1)), 0.0)
+        self.play(0.1)
+        self.assertGreater(peak(self.play(0.3)), 0.02)
+
+    def test_moving_changes_the_pitch(self):
+        """A held note follows the mouse."""
+        self.start()
+        self.play(0.3)
+        still = self.play(0.3)
+
+        self.start()
+        self.play(0.3)
+        self.controls.y = 0.8
+
+        self.assertGreater(peak(self.play(0.3) - still), 0.02)
+
+    def test_changing_instrument_stops_it(self):
+        """The one left is silent, and starts over when chosen again."""
+        self.start()
+        first = self.play(0.3)
+        self.controls.held = False
+        self.controls.instrument = CLARINET
+        self.play(CHUNK)
+
+        self.assertTrue(self.synth.mouse.realtime.is_silent())
+
+        self.start()
+        self.assertEqual(peak(self.play(0.3) - first), 0.0)
+
+
+class TestKeyVoices(unittest.TestCase):
+    """Which voice each key takes."""
+
+    def setUp(self):
+        """Starts with every voice silent."""
+        self.voices = engine.KeyVoices()
+
+    def held(self):
+        """Returns the notes held, by voice."""
+        return [key.note if key.held else None for key in self.voices.keys]
+
+    def test_press_and_release(self):
+        """Each key takes a voice, which keeps its note when let go."""
+        self.voices.press(60, 100)
+        self.voices.press(67, 30)
+        self.voices.release(60)
+
+        self.assertEqual(
+            self.voices.keys[0], engine.Key(60, 100, False, 1))
+        self.assertEqual(self.voices.keys[1], engine.Key(67, 30, True, 1))
+        self.assertEqual(self.voices.keys[2], engine.Key())
+
+    def test_releasing_a_note_not_held_changes_nothing(self):
+        """Another note, or one already let go."""
+        self.voices.press(60, 100)
+        self.voices.release(60)
+        before = list(self.voices.keys)
+
+        self.voices.release(60)
+        self.voices.release(61)
+
+        self.assertEqual(self.voices.keys, before)
+
+    def test_a_held_note_pressed_again_starts_over(self):
+        """In its own voice, with the new velocity."""
+        self.voices.press(60, 100)
+        self.voices.press(60, 40)
+
+        self.assertEqual(self.voices.keys[0], engine.Key(60, 40, True, 2))
+        self.assertEqual(self.voices.keys[1], engine.Key())
+
+    def test_takes_the_voice_released_the_longest_ago(self):
+        """Those never used first."""
+        for note in range(40, 40 + engine.N_KEYS - 1):
+            self.voices.press(note, 90)
+
+        self.voices.release(45)
+        self.voices.release(42)
+        self.voices.press(80, 90)
+        self.assertEqual(self.held()[engine.N_KEYS - 1], 80)
+
+        self.voices.press(81, 90)
+        self.assertEqual(self.held()[5], 81)
+
+        self.voices.press(82, 90)
+        self.assertEqual(self.held()[2], 82)
+
+    def test_takes_the_oldest_held_voice_when_all_are_held(self):
+        """Counting a key pressed again as new."""
+        for note in range(40, 40 + engine.N_KEYS):
+            self.voices.press(note, 90)
+
+        self.voices.press(40, 90)
+        self.voices.press(80, 20)
+
+        self.assertEqual(self.held()[:3], [40, 80, 42])
+        self.assertEqual(self.voices.keys[1], engine.Key(80, 20, True, 2))
+
+
+class TestKeys(unittest.TestCase):
+    """The keyboard's voices, played by the Synth."""
+
+    def setUp(self):
+        """Shares the rendered notes, so each is rendered once."""
+        self.notes = instruments.NoteCache()
+
+    def controls(self, name="Piano", **changes):
+        """Returns Controls for an instrument at its defaults."""
+        i = NOTE_INSTRUMENTS[name]
+        values = dict(zip(
+            ("param1", "param2", "param3", "param4"),
+            instruments.default_values(i)))
+
+        return engine.Controls(instrument=i, **values, **changes)
+
+    def play(self, controls, steps):
+        """Plays a new Synth through steps, each (keys by voice, chunks).
+        Returns the left side's samples.
+        """
+        synth = engine.Synth(self.notes)
+        samples = []
+
+        for keys, n_chunks in steps:
+            every = [engine.Key()] * engine.N_KEYS
+
+            for voice, key in keys.items():
+                every[voice] = key
+
+            controls.keys = tuple(every)
+
+            for _ in range(n_chunks):
+                samples += synth.render(controls, CHUNK)[0].toList()
+
+        return samples
+
+    def test_controls_round_trip_with_keys(self):
+        """Each voice's note, velocity, held and presses survive."""
+        keys = (engine.Key(60, 100, True, 3), engine.Key(72, 8, False, 7))
+        keys += (engine.Key(),) * (engine.N_KEYS - 2)
+        controls = engine.Controls(y=0.25, chorus_width=0.75, keys=keys)
+
+        copy = engine.Controls.from_list(controls.to_list())
+
+        self.assertEqual(copy, controls)
+        self.assertIs(copy.keys[0].held, True)
+        self.assertIs(type(copy.keys[1].note), int)
+
+    def test_a_key_plays_its_note(self):
+        """With the chord above it, whatever the pad is at."""
+        controls = self.controls(y=0.9, chord=NAMES.index("Minor"))
+
+        notes = engine.voice_notes(
+            controls.for_key(engine.Key(50, 127, True, 1)))
+
+        self.assertEqual([note.pitch for note in notes], [50.0, 53.0, 57.0])
+        self.assertEqual([note.semitone for note in notes], [50, 53, 57])
+
+    def test_keys_start_and_release_on_their_own(self):
+        """Two keys sound as each does alone, added together, whatever the
+        other does, for every instrument.
+        """
+        low = engine.Key(48, 20, True, 1)
+        high = engine.Key(55, 40, True, 1)
+        low_up = engine.Key(48, 20, False, 1)
+        high_up = engine.Key(55, 40, False, 1)
+
+        for spec in instruments.INSTRUMENTS:
+            with self.subTest(spec.name):
+                controls = self.controls(
+                    spec.name, attack=0.02, release=0.03)
+                both = self.play(controls, (
+                    ({0: low}, 5), ({0: low, 1: high}, 5),
+                    ({0: low_up, 1: high}, 5), ({0: low_up, 1: high_up}, 5)))
+                first = self.play(controls, (
+                    ({0: low}, 10), ({0: low_up}, 10)))
+                second = self.play(controls, (
+                    ({}, 5), ({1: high}, 10), ({1: high_up}, 5)))
+
+                self.assertGreater(max(map(abs, first)), 0.0)
+                self.assertGreater(max(map(abs, second)), 0.0)
+                # The sum stays within full scale, so nothing turns it down.
+                self.assertLess(max(map(abs, both)), 1.0)
+                self.assertLess(
+                    max(abs(c - a - b)
+                        for c, a, b in zip(both, first, second)),
+                    1e-9)
+
+    def test_a_harder_hit_is_louder(self):
+        """By the square root of the velocity."""
+        peaks = [
+            max(map(abs, self.play(self.controls(), (
+                ({0: engine.Key(60, velocity, True, 1)}, 10),))))
+            for velocity in (8, 120)]
+
+        self.assertAlmostEqual(peaks[0] / peaks[1], (8 / 120) ** 0.5)
+        self.assertAlmostEqual(engine.velocity_gain(127), 1.0)
+
+    def test_keys_play_along_with_the_mouse(self):
+        """Each adds to the other."""
+        key = {0: engine.Key(64, 30, True, 1)}
+        mouse = self.play(
+            self.controls(held=True, presses=1, y=0.4), (({}, 10),))
+        keys = self.play(self.controls(), ((key, 10),))
+        both = self.play(
+            self.controls(held=True, presses=1, y=0.4), ((key, 10),))
+
+        self.assertLess(
+            max(abs(c - a - b) for c, a, b in zip(both, mouse, keys)), 1e-9)
+        self.assertGreater(max(map(abs, keys)), 0.0)
+
+    def test_a_tap_between_chunks_sounds(self):
+        """Pressed and let go before the Synth looked."""
+        sound = self.play(
+            self.controls(), (({0: engine.Key(60, 90, False, 1)}, 3),))
+
+        self.assertGreater(max(map(abs, sound)), 0.0)
+
+    def test_every_voice_at_once_stays_in_full_scale(self):
+        """Sixteen loud keys are turned down."""
+        keys = {
+            i: engine.Key(48 + i, 127, True, 1)
+            for i in range(engine.N_KEYS)}
+        sound = self.play(self.controls(), ((keys, 20),))
+
+        self.assertLessEqual(max(map(abs, sound)), 1.0 + 1e-9)
+        self.assertGreater(max(map(abs, sound)), 0.5)
+
+    def test_asked_and_silent(self):
+        """Asked while a key is held or newly pressed, silent once it has
+        released.
+        """
+        synth = engine.Synth(self.notes)
+        controls = self.controls()
+        self.assertFalse(synth.is_asked(controls))
+        self.assertTrue(synth.is_silent())
+
+        rest = (engine.Key(),) * (engine.N_KEYS - 1)
+        controls.keys = (engine.Key(60, 90, True, 1),) + rest
+        self.assertTrue(synth.is_asked(controls))
+        synth.render(controls, CHUNK)
+        self.assertTrue(synth.is_asked(controls))
+        self.assertFalse(synth.is_silent())
+
+        controls.keys = (engine.Key(60, 90, False, 1),) + rest
+        self.assertFalse(synth.is_asked(controls))
+
+        for _ in range(30):
+            synth.render(controls, CHUNK)
+
+        self.assertTrue(synth.is_silent())
+
+
+class TestKeyArpeggio(unittest.TestCase):
+    """One arpeggio of all the keys."""
+
+    def setUp(self):
+        """Makes a Synth, and Controls with the arpeggio on."""
+        self.synth = engine.Synth()
+        # A sixteenth note is 6000 samples, 12.5 chunks.
+        self.controls = engine.Controls(
+            instrument=NOTE_INSTRUMENTS["Piano"], arpeggio=True,
+            per_key=False, tempo=120.0, note_value=4)
+
+    def hold(self, *keys):
+        """Sets the first voices' keys, the others stay as they are."""
+        self.controls.keys = keys + self.controls.keys[len(keys):]
+
+    def heard(self, n_chunks):
+        """Renders, returns the note sounding at the end of each chunk, None
+        in a rest.
+        """
+        notes = []
+
+        for _ in range(n_chunks):
+            self.synth.render(self.controls, CHUNK)
+            part = self.synth.arpeggio
+            position = self.synth.turn % engine.N_VOICES
+            on = part.gate and part.targets[position] > 0.0
+            notes.append(self.synth.ring[position] if on else None)
+
+        return notes
+
+    def steps(self, n_steps):
+        """Returns the note of each of the next n_steps steps."""
+        notes = self.heard(round(12.5 * n_steps))
+
+        return [notes[int(12.5 * step) + 2] for step in range(n_steps)]
+
+    def test_one_key_plays_its_chord_a_note_at_a_time(self):
+        """From the root, as the mouse does."""
+        self.controls.chord = NAMES.index("Minor")
+        self.hold(engine.Key(60, 100, True, 1))
+
+        self.assertEqual(self.steps(6), [60, 63, 67, 60, 63, 67])
+
+    def test_the_keys_take_turns_from_the_lowest(self):
+        """Whatever order they are in."""
+        self.hold(engine.Key(67, 100, True, 1), engine.Key(48, 90, True, 1),
+            engine.Key(60, 80, True, 1))
+
+        self.assertEqual(self.steps(6), [48, 60, 67, 48, 60, 67])
+
+    def test_the_chords_of_several_keys_make_one_rising_run(self):
+        """A note two chords share plays once."""
+        self.controls.chord = NAMES.index("Major")
+        self.hold(engine.Key(60, 100, True, 1), engine.Key(64, 100, True, 1))
+
+        self.assertEqual(
+            self.steps(6), [60, 64, 67, 68, 71, 60])
+
+    def test_a_step_starts_on_its_sample(self):
+        """Inside a chunk, the next note comes in."""
+        self.hold(engine.Key(60, 100, True, 1), engine.Key(67, 100, True, 1))
+
+        parts = [
+            (length, wanted.notes[turn % engine.N_VOICES])
+            for _ in range(13)
+            for length, wanted, [(_, _, turn)]
+            in self.synth._arpeggiate(self.controls, 480)]
+
+        self.assertEqual(parts[-3:], [(480, 60), (240, 60), (240, 67)])
+
+    def test_velocity_and_level_set_each_note(self):
+        """The key's velocity, times the chord note's level."""
+        self.controls.chord = NAMES.index("Major")
+        self.controls.level2 = 0.5
+        self.hold(engine.Key(60, 32, True, 1))
+        self.heard(14)
+
+        self.assertAlmostEqual(
+            self.synth.level, 0.5 * engine.velocity_gain(32))
+
+    def test_one_note_has_rests(self):
+        """A held instrument's single note sounds for half of each step."""
+        self.hold(engine.Key(60, 100, True, 1))
+        notes = self.heard(26)
+
+        self.assertEqual(
+            (notes[0], notes[9], notes[14]), (60, None, 60))
+
+    def test_released_keys_leave_and_the_next_starts_over(self):
+        """With none down it falls silent, the next key plays at once."""
+        self.hold(engine.Key(60, 100, True, 1), engine.Key(67, 100, True, 1))
+        self.heard(15)
+        self.hold(engine.Key(60, 100, False, 1), engine.Key(67, 100, False, 1))
+        self.assertFalse(self.synth.is_asked(self.controls))
+        self.assertEqual(self.heard(30)[-1], None)
+        self.assertTrue(self.synth.is_silent())
+
+        self.hold(engine.Key(72, 100, True, 2))
+        self.assertEqual(self.heard(1), [72])
+
+    def test_switching_the_arpeggio_off_and_on(self):
+        """Held keys sound together, released ones stay silent."""
+        self.hold(engine.Key(67, 100, False, 1), engine.Key(48, 90, True, 1),
+            engine.Key(60, 80, True, 1))
+
+        for arpeggio in (True, False, True, False):
+            self.controls.arpeggio = arpeggio
+            self.heard(15)
+            gates = [part.gate for part in self.synth.keys[:3]]
+
+            self.assertEqual(gates, [False, not arpeggio, not arpeggio])
+            self.assertEqual(self.synth.arpeggio.gate, arpeggio)
+
+    def test_every_instrument_plays_it(self):
+        """With a chord on each of two keys."""
+        self.controls.chord = NAMES.index("Maj7")
+        self.hold(engine.Key(48, 100, True, 1), engine.Key(62, 60, True, 1))
+
+        for i, spec in enumerate(instruments.INSTRUMENTS):
+            with self.subTest(spec.name):
+                self.synth = engine.Synth()
+                self.controls.instrument = i
+                (self.controls.param1, self.controls.param2,
+                    self.controls.param3, self.controls.param4
+                    ) = instruments.default_values(i)
+                loudest = max(
+                    peak(self.synth.render(self.controls, CHUNK)[0])
+                    for _ in range(80))
+
+                self.assertGreater(loudest, 0.0)
+                self.assertLessEqual(loudest, 1.0 + 1e-9)
+
+
+class TestPerKeyArpeggio(unittest.TestCase):
+    """An arpeggio for each key."""
+
+    def setUp(self):
+        """Makes a Synth, and Controls with the arpeggio on and a chord."""
+        self.synth = engine.Synth()
+        # A sixteenth note is 6000 samples, 12.5 chunks.
+        self.controls = engine.Controls(
+            instrument=NOTE_INSTRUMENTS["Piano"], arpeggio=True, tempo=120.0,
+            note_value=4, chord=NAMES.index("Major"))
+
+    def hold(self, voice, key):
+        """Sets a voice's key."""
+        keys = list(self.controls.keys)
+        keys[voice] = key
+        self.controls.keys = tuple(keys)
+
+    def heard(self, n_chunks):
+        """Renders, returns after each chunk the chord position each of the
+        first two voices sounds, None when silent.
+        """
+        positions = []
+
+        for _ in range(n_chunks):
+            self.synth.render(self.controls, CHUNK)
+            positions.append(tuple(
+                next((i for i, target in enumerate(part.targets)
+                    if part.gate and target > 0.0), None)
+                for part in self.synth.keys[:2]))
+
+        return positions
+
+    def test_each_key_loops_from_when_it_was_pressed(self):
+        """Through its own chord, on its own beat."""
+        self.hold(0, engine.Key(48, 100, True, 1))
+        first = self.heard(5)
+        self.hold(1, engine.Key(60, 100, True, 1))
+        heard = first + self.heard(35)
+
+        self.assertEqual(heard[4], (0, None))
+        # The second starts at once, at its root.
+        self.assertEqual(heard[5], (0, 0))
+        # The first's steps end at 12.5 and 25 chunks, the second's 5 later.
+        self.assertEqual(
+            [heard[i] for i in (14, 19, 27, 32)],
+            [(1, 0), (1, 1), (2, 1), (2, 2)])
+
+    def test_a_locked_key_waits_for_the_next_step(self):
+        """The first starts at once, the second with the first's step."""
+        self.controls.lock_beat = True
+        self.hold(0, engine.Key(48, 100, True, 1))
+        first = self.heard(5)
+        self.hold(1, engine.Key(60, 100, True, 1))
+        heard = first + self.heard(35)
+
+        self.assertEqual(heard[0], (0, None))
+        self.assertEqual(heard[11], (0, None))
+        # Both are in step from the 13th chunk, the second at its root.
+        self.assertEqual(
+            [heard[i] for i in (12, 14, 24, 26, 38)],
+            [(1, 0), (1, 0), (1, 0), (2, 1), (0, 2)])
+
+    def test_a_locked_step_starts_on_its_sample(self):
+        """Inside a chunk."""
+        self.controls.lock_beat = True
+        self.hold(0, engine.Key(48, 100, True, 1))
+        self.heard(2)
+        self.hold(1, engine.Key(60, 100, True, 1))
+        starts = []
+
+        for _ in range(11):
+            starts.append(self.synth._starts(self.controls, 480)[1])
+            self.synth.presses = [key.presses for key in self.controls.keys]
+
+        # The step ends 240 samples into the 13th chunk.
+        self.assertEqual(starts, [None] * 10 + [240])
+
+    def test_a_locked_tap_plays_at_the_next_step(self):
+        """Let go while it waited, it still sounds, then falls silent."""
+        self.controls.lock_beat = True
+        self.hold(0, engine.Key(48, 100, True, 1))
+        self.heard(2)
+        self.hold(1, engine.Key(60, 100, False, 1))
+        self.heard(1)
+        self.assertTrue(self.synth.is_asked(self.controls))
+
+        heard = self.heard(15)
+
+        self.assertEqual(
+            [i for i, (_, second) in enumerate(heard) if second is not None],
+            [9])
+        self.assertEqual(self.synth.waiting, [False] * engine.N_KEYS)
+
+    def test_the_locked_beat_starts_over_with_the_next_key(self):
+        """After every key is up."""
+        self.controls.lock_beat = True
+        self.hold(0, engine.Key(48, 100, True, 1))
+        self.heard(5)
+        self.hold(0, engine.Key(48, 100, False, 1))
+        self.heard(2)
+        self.hold(1, engine.Key(60, 100, True, 1))
+
+        self.assertEqual(self.heard(1)[0][1], 0)
+
+    def test_changing_the_arpeggio_starts_held_keys_over(self):
+        """Through each of its settings, the held key keeps sounding."""
+        self.hold(0, engine.Key(48, 100, True, 1))
+
+        for arpeggio, per_key, lock_beat in (
+                (True, True, False), (True, True, True), (True, False, False),
+                (True, True, False), (False, True, False), (True, True, True)):
+            with self.subTest((arpeggio, per_key, lock_beat)):
+                self.controls.arpeggio = arpeggio
+                self.controls.per_key = per_key
+                self.controls.lock_beat = lock_beat
+                self.heard(15)
+                own = per_key or not arpeggio
+
+                self.assertEqual(self.synth.keys[0].gate, own)
+                self.assertEqual(self.synth.arpeggio.gate, not own)
+                self.assertFalse(self.synth.is_silent())
+
+    def test_every_instrument_plays_it(self):
+        """With the beat locked and not."""
+        self.hold(0, engine.Key(48, 100, True, 1))
+        self.hold(1, engine.Key(62, 60, True, 1))
+
+        for i, spec in enumerate(instruments.INSTRUMENTS):
+            for lock_beat in (False, True):
+                with self.subTest(spec.name, lock_beat=lock_beat):
+                    self.synth = engine.Synth()
+                    self.controls.instrument = i
+                    self.controls.lock_beat = lock_beat
+                    (self.controls.param1, self.controls.param2,
+                        self.controls.param3, self.controls.param4
+                        ) = instruments.default_values(i)
+                    loudest = max(
+                        peak(self.synth.render(self.controls, CHUNK)[0])
+                        for _ in range(40))
+
+                    self.assertGreater(loudest, 0.0)
+                    self.assertLessEqual(loudest, 1.0 + 1e-9)
+
+
+class TestHighestNote(unittest.TestCase):
+    """Notes above what an instrument can play."""
+
+    def test_kick_drum_plays_them_as_its_highest(self):
+        """A key and its chord stop at 120, and sound."""
+        controls = engine.Controls(
+            instrument=NOTE_INSTRUMENTS["Kick Drum"],
+            chord=NAMES.index("Major"), param1=120.0,
+            keys=(engine.Key(118, 127, True, 1),)
+            + (engine.Key(),) * (engine.N_KEYS - 1))
+
+        notes = engine.voice_notes(controls.for_key(controls.keys[0]))
+
+        self.assertEqual([note.semitone for note in notes], [118, 120, 120])
+        self.assertEqual([note.pitch for note in notes], [118.0, 120, 120])
+
+        synth = engine.Synth()
+        samples = []
+
+        for _ in range(20):
+            samples += synth.render(controls, CHUNK)[0].toList()
+
+        self.assertTrue(all(map(math.isfinite, samples)))
+        self.assertGreater(max(map(abs, samples)), 0.0)
+
+
+class TestInstrumentList(unittest.TestCase):
+    """The instruments to choose from."""
+
+    def test_sorted_by_name(self):
+        """In order, and Bebot is still the one at the start."""
+        names = [spec.name for spec in instruments.INSTRUMENTS]
+
+        self.assertEqual(names, sorted(names))
+        self.assertEqual(names[instruments.BEBOT], "Bebot")
+        self.assertEqual(engine.Controls().instrument, instruments.BEBOT)
 
 
 if __name__ == "__main__":

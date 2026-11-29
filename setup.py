@@ -25,6 +25,10 @@ GENERATED_INCLUDE_DIR = os.path.join("build", "nsound_python_h")
 # leaves it out.
 BACKEND_SOURCES = ["AudioBackendLibportaudio.cc"]
 
+# RtMidi, which MidiInput uses, built from source.
+RTMIDI_DIR = os.path.join("third_party", "rtmidi")
+ALSA_HEADER = "/usr/include/alsa/asoundlib.h"
+
 
 def read_version():
     """Returns (A, B, C, version) from version.bzl, e.g. ("0", "10", "0",
@@ -128,7 +132,33 @@ def sources():
         if os.path.basename(path) not in BACKEND_SOURCES
     )
 
-    return library + sorted(glob.glob("src/python/*.cc"))
+    return (
+        library + sorted(glob.glob("src/python/*.cc"))
+        + [os.path.join(RTMIDI_DIR, "RtMidi.cpp")])
+
+
+def midi_api():
+    """Returns (macros, libraries, link arguments) for RtMidi's system MIDI
+    API, as third_party/rtmidi/BUILD.bazel chooses it.
+    """
+    if sys.platform == "win32":
+        return [("__WINDOWS_MM__", None)], ["winmm"], []
+
+    if sys.platform == "darwin":
+        frameworks = ("CoreAudio", "CoreFoundation", "CoreMIDI")
+        link = [arg for name in frameworks for arg in ("-framework", name)]
+
+        return [("__MACOSX_CORE__", None)], [], link
+
+    if os.path.exists(ALSA_HEADER):
+        return [("__LINUX_ALSA__", None)], ["asound", "pthread"], []
+
+    print(
+        "WARNING: %s isn't there, so Nsound.MidiInput will find no devices. "
+        "Install ALSA's headers, e.g. libasound2-dev, to read MIDI." %
+        ALSA_HEADER)
+
+    return [("__RTMIDI_DUMMY__", None)], [], []
 
 
 def main():
@@ -152,12 +182,17 @@ def main():
     if sys.platform == "darwin":
         target_this_macos()
 
+    macros, libraries, extra_link_args = midi_api()
+
     module = Pybind11Extension(
         "Nsound._Nsound",
         sources(),
         cxx_std=20,
-        include_dirs=[GENERATED_INCLUDE_DIR, "src"],
+        include_dirs=[GENERATED_INCLUDE_DIR, "src", RTMIDI_DIR],
+        define_macros=macros,
+        libraries=libraries,
         extra_compile_args=extra_compile_args,
+        extra_link_args=extra_link_args,
     )
 
     setup(

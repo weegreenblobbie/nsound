@@ -416,3 +416,34 @@ class Test(unittest.TestCase):
         np.testing.assert_almost_equal(gold, b2)
 
 
+
+    def test_numpy_reads_a_copy(self):
+        b = ns.Buffer([1.5, -2.0, 3.25])
+
+        a = np.asarray(b)
+
+        self.assertEqual(a.dtype, np.float64)
+        np.testing.assert_array_equal(a, [1.5, -2.0, 3.25])
+        self.assertEqual(np.asarray(b, dtype=np.float32).dtype, np.float32)
+
+        # A copy: neither changes the other.
+        a[0] = 9.0
+        b << 4.0
+        self.assertEqual(b.toList(), [1.5, -2.0, 3.25, 4.0])
+        self.assertEqual(len(a), 3)
+
+        with self.assertRaises(ValueError):
+            b.__array__(copy=False)
+
+    def test_from_array(self):
+        a = np.arange(10.0) / 8.0
+
+        # Every other sample, which isn't contiguous, and integers.
+        self.assertEqual(
+            ns.Buffer.fromArray(a[1::2]).toList(), a[1::2].tolist())
+        self.assertEqual(
+            ns.Buffer.fromArray(np.array([3, -4])).toList(), [3.0, -4.0])
+        self.assertEqual(ns.Buffer.fromArray(a[:0]).getLength(), 0)
+
+        with self.assertRaises(ValueError):
+            ns.Buffer.fromArray(a.reshape(2, 5))

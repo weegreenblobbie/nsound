@@ -71,6 +71,11 @@ compiler:
 ``tools/test_pip_install.py`` checks that: it installs the checkout into a
 new venv and runs the Python tests there.
 
+``MidiInput`` reads MIDI devices with RtMidi, built from the sources in
+``third_party/rtmidi``.  On Linux ``pip`` needs ALSA's headers for it, e.g.
+Debian's ``libasound2-dev``, without them it finds no devices.  The ``pip``
+build has no audio playback.
+
 macOS versions
 ~~~~~~~~~~~~~~
 
@@ -130,6 +135,9 @@ Build Tools, and turns on Developer Mode and long paths, which the Python
 tests need for their symlinks and deep paths.  Then ``bazel build //...`` and ``bazel test //...`` build
 with MSVC.  The compiler, sanitizer and coverage configs below are Linux only.
 
+C++ is built optimized (``-c opt``: ``-O2``, or ``/O2`` with MSVC) unless a
+config says otherwise.
+
 .. code-block:: bash
 
     bazel build //...                   # library and programs, gcc
@@ -137,8 +145,7 @@ with MSVC.  The compiler, sanitizer and coverage configs below are Linux only.
     bazel build --config=clang //...    # build with clang
     bazel test --config=asan //...      # AddressSanitizer, C++ tests only
     bazel test --config=ubsan //...     # UndefinedBehaviorSanitizer
-    bazel build --config=debug //...    # -c dbg
-    bazel build --config=opt //...      # -c opt
+    bazel build --config=debug //...    # -c dbg, instead of optimized
     tools/coverage.sh                   # coverage report in coverage_html/,
                                         # fails below the minimum
 

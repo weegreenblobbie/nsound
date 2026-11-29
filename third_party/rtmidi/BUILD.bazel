@@ -1,0 +1,35 @@
+"""RtMidi, built from source, see README.md."""
+
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(
+    name = "rtmidi",
+    srcs = ["RtMidi.cpp"],
+    hdrs = ["RtMidi.h"],
+    includes = ["."],
+    linkopts = select({
+        "@platforms//os:macos": [
+            "-framework CoreAudio",
+            "-framework CoreFoundation",
+            "-framework CoreMIDI",
+        ],
+        "@platforms//os:windows": ["-DEFAULTLIB:winmm.lib"],
+        "//conditions:default": ["-lpthread"],
+    }),
+    # The system's MIDI API.
+    local_defines = select({
+        "@platforms//os:macos": ["__MACOSX_CORE__"],
+        "@platforms//os:windows": ["__WINDOWS_MM__"],
+        "//conditions:default": ["__LINUX_ALSA__"],
+    }),
+    # The tests make pretend MIDI devices.
+    visibility = [
+        "//src/Nsound:__pkg__",
+        "//src/test:__pkg__",
+    ],
+    deps = select({
+        "@platforms//os:macos": [],
+        "@platforms//os:windows": [],
+        "//conditions:default": ["@alsa_lib//:asound"],
+    }),
+)

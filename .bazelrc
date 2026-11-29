@@ -3,6 +3,10 @@
 # Bazel adds build:linux or build:windows for the host it runs on.
 common --enable_platform_specific_config
 
+# C++ is optimized, -O2 with gcc and clang, /O2 with MSVC, unless a config says
+# otherwise.
+build --compilation_mode=opt
+
 # Show test output on failure.
 test --test_output=errors
 
@@ -77,10 +81,13 @@ build:clang --linkopt=-fsanitize-link-c++-runtime
 # Compilation modes ----------------------------------------------------------
 
 build:debug --compilation_mode=dbg
-build:opt --compilation_mode=opt
 
 # Sanitizers -----------------------------------------------------------------
 
+# Unoptimized, so they see every access as written.  Optimized ASan builds also
+# warn falsely, which is an error.
+
+build:asan --compilation_mode=fastbuild
 build:asan --copt=-fsanitize=address
 build:asan --copt=-fno-omit-frame-pointer
 build:asan --copt=-g
@@ -90,6 +97,7 @@ build:asan --linkopt=-fsanitize=address
 # which ASan needs loaded first.
 test:asan --test_tag_filters=-python
 
+build:ubsan --compilation_mode=fastbuild
 build:ubsan --copt=-fsanitize=undefined
 build:ubsan --copt=-fno-sanitize-recover=undefined
 build:ubsan --copt=-fno-omit-frame-pointer
@@ -102,8 +110,10 @@ build:ubsan --per_file_copt=external/.*@-fno-sanitize=undefined
 
 # Coverage -------------------------------------------------------------------
 
-# `bazel coverage` always uses this config.
+# `bazel coverage` always uses this config.  Optimized code would miss
+# lines, so it isn't.
 coverage --config=coverage
+build:coverage --compilation_mode=fastbuild
 build:coverage --combined_report=lcov
 # The C++ library only: its Python module variant (//src/Nsound:nsound_python)
 # adds Plotter's matplotlib code, which has no tests yet, and the bindings.

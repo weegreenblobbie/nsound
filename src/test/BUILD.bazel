@@ -1,5 +1,6 @@
 """Nsound C++ unit tests and manual test programs."""
 
+load("//bazel:cc_sources.bzl", "cc_sources")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_python//python:defs.bzl", "py_test")
 
@@ -76,12 +77,14 @@ cc_library(
             ":test_main",
             "//src/Nsound:nsound",
             "@catch2//:catch2",
-        ],
+        ] + (["//third_party/rtmidi"] if name == "MidiInput" else []),
     )
     for name in [
+        "AiffFile",
         "AudioPlayback",
         "AudioPlaybackRt",
         "AudioStream",
+        "Cello",
         "CircularBuffer",
         "Buffer",
         "BufferWindowSearch",
@@ -120,6 +123,7 @@ cc_library(
         "Instruments",
         "Kernel",
         "Mesh2D",
+        "MidiInput",
         "Mixer",
         "OrganPipe",
         "Plotter",
@@ -173,7 +177,13 @@ cc_library(
         ],
         # src/test is on the path, the test loads as a top level module.
         args = [test[:-len(".py")]],
-        data = glob(["gold/*.wav"]) + ["alsa_capture.conf"],
+        data = glob(["gold/*.wav"]) + ["alsa_capture.conf"] + ([
+            ":cc_sources",
+            "//src/Nsound:cc_sources",
+            "//src/bin:cc_sources",
+            "//src/examples:cc_sources",
+            "//src/python:cc_sources",
+        ] if test == "test_no_manual_memory.py" else []),
         env = {"MPLBACKEND": "Agg"},
         imports = ["."],
         main = "unittest_main.py",
@@ -182,7 +192,15 @@ cc_library(
             "//src/python:Nsound",
             "@nsound_pypi//matplotlib",
             "@nsound_pypi//numpy",
-        ] + (["//src/examples:synth_engine"] if test == "test_synth.py" else []),
+        ] + (["//src/examples:synth_engine"] if test == "test_synth.py" else []) + (
+            ["//src/examples:fit_note_lib"] if test == "test_fit_note.py" else []) + (
+            ["//src/examples:make_cello_table_lib"]
+            if test == "test_make_cello_table.py" else []) + (
+            ["//src/examples:synth_window"]
+            if test in ("test_synth_midi.py", "test_synth_window.py") else []),
     )
     for test in glob(["test_*.py"])
 ]
+
+# For //src/test:py_test_no_manual_memory.
+cc_sources()

@@ -1,5 +1,6 @@
 """The Nsound C++ library."""
 
+load("//bazel:cc_sources.bzl", "cc_sources")
 load("@bazel_skylib//rules:expand_template.bzl", "expand_template")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//bazel:embedded_python.bzl", "embedded_python")
@@ -104,7 +105,7 @@ NSOUND_LINKOPTS = select({
     "//conditions:default": [],
 })
 
-NSOUND_DEPS = select({
+NSOUND_DEPS = ["//third_party/rtmidi"] + select({
     "//bazel:portaudio_enabled": ["@portaudio"],
     "//conditions:default": [],
 })
@@ -174,3 +175,6 @@ cc_library(
         "@pybind11",
     ],
 )
+
+# For //src/test:py_test_no_manual_memory.
+cc_sources()

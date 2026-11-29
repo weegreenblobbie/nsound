@@ -62,7 +62,7 @@ filter(const AudioStream & in)
 
     uint32 channel = 0;
 
-    for(auto bptr : in) out[channel++] = filter(*bptr);
+    for(const auto & bptr : in) out[channel++] = filter(*bptr);
 
     return out;
 }

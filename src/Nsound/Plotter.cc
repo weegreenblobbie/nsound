@@ -248,7 +248,8 @@ pyplot()
 
         py::object module = py::module_::import("matplotlib.pyplot");
 
-        pyplot_ = new py::object(module);
+        // Released, so it is never destroyed.
+        pyplot_ = std::make_unique<py::object>(module).release();
     }
     catch(const std::exception & e)
     {

@@ -34,6 +34,7 @@
 #pragma once
 
 #include <Nsound/Nsound.h>
+#include <Nsound/AiffFile.h>
 #include <Nsound/AudioPlayback.h>
 #include <Nsound/AudioPlaybackRt.h>
 #include <Nsound/AudioStream.h>
@@ -41,6 +42,7 @@
 #include <Nsound/Buffer.h>
 #include <Nsound/BufferSelection.h>
 #include <Nsound/BufferWindowSearch.h>
+#include <Nsound/Cello.h>
 #include <Nsound/CircularBuffer.h>
 #include <Nsound/Clarinet.h>
 #include <Nsound/Cosine.h>
@@ -85,6 +87,7 @@
 #include <Nsound/Kernel.h>
 #include <Nsound/Mesh2D.h>
 #include <Nsound/MeshJunction.h>
+#include <Nsound/MidiInput.h>
 #include <Nsound/Mixer.h>
 #include <Nsound/OrganPipe.h>
 #include <Nsound/Plotter.h>

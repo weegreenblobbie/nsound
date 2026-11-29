@@ -1,7 +1,8 @@
 """synth.py's instruments: their controls, and rendering their notes.
 
-Bebot's sound is made a chunk at a time by synth_engine.  The other
-instruments render a whole note at once, kept to be played again.
+synth_engine makes Bebot's, the Granulator's, the Piano's and the real-time
+instruments' sound a chunk at a time.  The other instruments render a whole
+note at once, kept to be played again.
 """
 
 import collections
@@ -84,6 +85,11 @@ class Instrument:
     envelope: tuple = ()
     # The root note in Hz at the top of its pad.
     high_frequency: float = PAD_HIGH_FREQUENCY
+    # The real-time Nsound instrument synth_engine plays it with, a note at a
+    # time, which shapes its own notes.
+    realtime: typing.Optional[type] = None
+    # The highest MIDI note it can play, higher ones play as this.
+    highest_note: int = 127
 
 
 def render_clarinet(frequency: float, seconds: float, values: tuple) -> tuple:
@@ -140,7 +146,8 @@ def render_pluck(frequency: float, seconds: float, values: tuple) -> tuple:
     return (ns.Pluck(SR, round(values[0])).generate(seconds, frequency),)
 
 
-INSTRUMENTS = (
+# In the order of their names.
+INSTRUMENTS = tuple(sorted((
     Instrument(
         "Bebot",
         held=True,
@@ -169,7 +176,7 @@ INSTRUMENTS = (
         held=True,
         parameters=(Parameter("Pan", 0.0, 1.0, 0.5),),
         render=render_organ,
-        volume=0.4),
+        volume=1.5),
     Instrument("Guitar Bass", held=False, render=render_guitar_bass),
     Instrument(
         "Pluck",
@@ -186,7 +193,9 @@ INSTRUMENTS = (
         "Kick Drum",
         held=False,
         parameters=(Parameter("High Hz", 60.0, 300.0, 120.0),),
-        render=render_kick_drum),
+        render=render_kick_drum,
+        # Above it the drum's samples aren't numbers.
+        highest_note=120),
     Instrument(
         "Hat",
         held=False,
@@ -223,9 +232,11 @@ INSTRUMENTS = (
         ),
         oscillator=True,
         envelope=(0.2, 0.4, 0.333, 0.1)),
-)
+    Instrument("Cello", held=True, realtime=ns.Cello),
+), key=lambda instrument: instrument.name))
 
-BEBOT = 0
+BEBOT = next(
+    i for i, instrument in enumerate(INSTRUMENTS) if instrument.name == "Bebot")
 
 
 def oscillator(wave: int, harmonics: int) -> ns.Generator:

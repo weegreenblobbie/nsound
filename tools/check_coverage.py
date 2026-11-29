@@ -11,7 +11,7 @@ import sys
 
 # The coverage reached so far, rounded down to 0.1%. Raise it as tests are
 # added so it can only go up.
-MINIMUM_PERCENT = 94.0
+MINIMUM_PERCENT = 94.4
 
 # The library code that is measured.
 MEASURED_PREFIX = "src/Nsound/"

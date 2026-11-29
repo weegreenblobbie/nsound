@@ -45,14 +45,12 @@ using std::flush;
 FFTChunk::
 FFTChunk(uint32 size, uint32 sample_rate, uint32 original_size)
     :
-    real_(nullptr),
-    imag_(nullptr),
     sample_rate_(sample_rate),
     original_size_(original_size),
     is_polar_(false)
 {
-    real_ = new Buffer(size);
-    imag_  = new Buffer(size);
+    real_ = std::make_unique<Buffer>(size);
+    imag_  = std::make_unique<Buffer>(size);
 
     if(original_size_ == 0)
     {
@@ -64,8 +62,8 @@ FFTChunk(uint32 size, uint32 sample_rate, uint32 original_size)
 FFTChunk::
 FFTChunk(const FFTChunk & copy)
     :
-    real_(new Buffer(copy.real_->getLength())),
-    imag_(new Buffer(copy.real_->getLength())),
+    real_(std::make_unique<Buffer>(copy.real_->getLength())),
+    imag_(std::make_unique<Buffer>(copy.real_->getLength())),
     sample_rate_(copy.sample_rate_),
     original_size_(copy.original_size_),
     is_polar_(copy.is_polar_)
@@ -76,11 +74,7 @@ FFTChunk(const FFTChunk & copy)
 
 //-----------------------------------------------------------------------------
 FFTChunk::
-~FFTChunk()
-{
-    delete real_;
-    delete imag_;
-}
+~FFTChunk() = default;
 
 Buffer
 FFTChunk::

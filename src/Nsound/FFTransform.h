@@ -157,6 +157,10 @@ class FFTransform
     //! identical to the original input (there will be some small round-off
     //! error).
     //!
+    //! Each chunk is transformed at the next power of 2 of its length, padded
+    //! with zeros, except that 2 values past a power of 2 are left out.  Its
+    //! output is as long as its original size, at most the transform's size.
+    //!
     //! \par Exmample:
     //! \code
     //! // C++

@@ -35,6 +35,7 @@
 #include <Nsound/MeshJunction.h>
 #include <Nsound/Nsound.h>
 
+#include <fstream>
 #include <iostream>
 #include <vector>
 
@@ -111,8 +112,13 @@ class Mesh2D
     void
     writeMeshMap();
 
+    //! Returns the mesh file, new and open, closed while not dumping.
+    std::ofstream
+    openMeshFile() const;
+
+    //! Writes each junction's velocity as a line of out, while dumping.
     void
-    writeMeshFile(const std::string & mode);
+    writeMeshLine(std::ostream & out);
 
     MeshJunction *
     mesh(uint32 x, uint32 y);

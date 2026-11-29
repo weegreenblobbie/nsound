@@ -8,6 +8,7 @@
 
 #include <Nsound/AudioStream.h>
 #include <Nsound/Buffer.h>
+#include <Nsound/Cello.h>
 #include <Nsound/Clarinet.h>
 #include <Nsound/DrumBD01.h>
 #include <Nsound/DrumKickBass.h>
@@ -244,4 +245,35 @@ bind_instruments(py::module_ & m)
             &Mixer::size);
 
     def_copy(mixer);
+
+    py::class_<Cello, Instrument> cello(m, "Cello");
+
+    cello
+        .def(py::init<const float64 &>(),
+            py::arg("sample_rate"))
+        .def("noteOn",
+            &Cello::noteOn,
+            py::arg("frequency"))
+        .def("noteOff",
+            &Cello::noteOff)
+        .def("setFrequency",
+            &Cello::setFrequency,
+            py::arg("frequency"))
+        .def("isSilent",
+            &Cello::isSilent)
+        .def("generate",
+            &Cello::generate,
+            py::arg("n_samples"))
+        .def("reset",
+            &Cello::reset)
+        .def("play",
+            py::overload_cast<>(&Cello::play))
+        .def("play",
+            py::overload_cast<const float64 &, const float64 &>(&Cello::play),
+            py::arg("duration"),
+            py::arg("frequency"))
+        .def("getInfo",
+            &Cello::getInfo);
+
+    def_copy(cello);
 }
