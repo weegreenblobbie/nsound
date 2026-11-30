@@ -1,0 +1,3 @@
+"""PortAudio's version and how to build it, see README.md."""
+
+exports_files(["portaudio.json"])

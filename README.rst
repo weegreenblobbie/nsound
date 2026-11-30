@@ -71,10 +71,11 @@ compiler:
 ``tools/test_pip_install.py`` checks that: it installs the checkout into a
 new venv and runs the Python tests there.
 
-``MidiInput`` reads MIDI devices with RtMidi, built from the sources in
-``third_party/rtmidi``.  On Linux ``pip`` needs ALSA's headers for it, e.g.
-Debian's ``libasound2-dev``, without them it finds no devices.  The ``pip``
-build has no audio playback.
+Audio playback uses PortAudio, which the build downloads, so it needs the
+network: ``third_party/portaudio`` says which archive.  ``MidiInput`` reads
+MIDI devices with RtMidi, built from the sources in ``third_party/rtmidi``.
+On Linux both need ALSA's headers, e.g. Debian's ``libasound2-dev``, without
+them there is no playback and no MIDI devices.
 
 macOS versions
 ~~~~~~~~~~~~~~

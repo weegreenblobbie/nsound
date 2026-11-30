@@ -2,16 +2,22 @@
 
 pyproject.toml holds the package's metadata.  The module is the C++ library
 and the bindings in src/python compiled together, the same sources Bazel
-builds into //src/python:Nsound.
+builds into //src/python:Nsound.  For audio playback it downloads PortAudio,
+which third_party/portaudio describes, and compiles it into the module.
 
     pip install .
 """
 
 import glob
+import hashlib
+import json
 import os
 import platform
 import re
 import sys
+import tarfile
+import tempfile
+import urllib.request
 
 from pybind11.setup_helpers import ParallelCompile, Pybind11Extension, build_ext
 from setuptools import setup
@@ -21,9 +27,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # Where the generated Nsound.h goes, before src on the include path.
 GENERATED_INCLUDE_DIR = os.path.join("build", "nsound_python_h")
 
-# The portaudio backend needs portaudio, which Bazel builds, so the pip build
-# leaves it out.
+# Left out of a module without audio playback.
 BACKEND_SOURCES = ["AudioBackendLibportaudio.cc"]
+
+# PortAudio's version and how to build it, which Bazel reads too.
+PORTAUDIO_CONFIG = os.path.join("third_party", "portaudio", "portaudio.json")
 
 # RtMidi, which MidiInput uses, built from source.
 RTMIDI_DIR = os.path.join("third_party", "rtmidi")
@@ -72,7 +80,7 @@ def target_this_macos():
     os.environ.setdefault("MACOSX_DEPLOYMENT_TARGET", target)
 
 
-def write_nsound_h(version_a, version_b, version_c, version):
+def write_nsound_h(version_a, version_b, version_c, version, playback):
     """Writes the Python module's Nsound.h from src/Nsound/Nsound.h.in.
 
     The settings match the nsound_python_h target in src/Nsound/BUILD.bazel,
@@ -104,7 +112,9 @@ def write_nsound_h(version_a, version_b, version_c, version):
         "@NSOUND_RAW_U_INT_64@": "unsigned long long",
         "@NSOUND_RAW_FLOAT_64@": "double",
         "@NSOUND_PLATFORM_OS@": platform_os(),
-        "@NSOUND_LIBPORTAUDIO@": "#undef NSOUND_LIBPORTAUDIO // disabled",
+        "@NSOUND_LIBPORTAUDIO@": (
+            "#define NSOUND_LIBPORTAUDIO 1" if playback
+            else "#undef NSOUND_LIBPORTAUDIO // disabled"),
         "@NSOUND_OPENMP@": "#undef NSOUND_OPENMP // disabled",
         "@NSOUND_IN_PYTHON_MODULE@": "#define NSOUND_IN_PYTHON_MODULE 1",
         "@NSOUND_C_PYLAB@": "#define NSOUND_C_PYLAB 1",
@@ -123,13 +133,13 @@ def write_nsound_h(version_a, version_b, version_c, version):
         fd.write(text)
 
 
-def sources():
+def sources(playback):
     """Returns the library's and the bindings' C++ sources."""
     library = sorted(
         path
         for pattern in ("src/Nsound/*.cc", "src/Nsound/*.cpp")
         for path in glob.glob(pattern)
-        if os.path.basename(path) not in BACKEND_SOURCES
+        if playback or os.path.basename(path) not in BACKEND_SOURCES
     )
 
     return (
@@ -154,11 +164,106 @@ def midi_api():
         return [("__LINUX_ALSA__", None)], ["asound", "pthread"], []
 
     print(
-        "WARNING: %s isn't there, so Nsound.MidiInput will find no devices. "
-        "Install ALSA's headers, e.g. libasound2-dev, to read MIDI." %
+        "WARNING: %s isn't there, so there is no audio playback and "
+        "Nsound.MidiInput will find no devices.  Install ALSA's headers, "
+        "e.g. libasound2-dev, to play audio and read MIDI." %
         ALSA_HEADER)
 
     return [("__RTMIDI_DUMMY__", None)], [], []
+
+
+def portaudio_settings():
+    """Returns PORTAUDIO_CONFIG's settings for this system: the archive's,
+    with this system's added to "sources" and "include_dirs", its "defines",
+    "libraries" and "frameworks", and the "folder" the archive is extracted to.
+
+    Returns None on Linux without ALSA's headers, for no audio playback.
+    """
+    names = {"win32": "windows", "darwin": "macos"}
+    name = names.get(sys.platform, "linux")
+
+    if name == "linux" and not os.path.exists(ALSA_HEADER):
+        return None
+
+    with open(PORTAUDIO_CONFIG) as fd:
+        settings = json.load(fd)
+
+    system = settings.pop("platforms")[name]
+
+    for key, value in system.items():
+        settings[key] = settings.get(key, []) + value
+
+    # Named for its hash, so a new archive is extracted anew.
+    settings["folder"] = os.path.join(
+        "build", "portaudio-" + settings["sha256"][:12])
+
+    return settings
+
+
+def fetch_portaudio(settings):
+    """Downloads the PortAudio archive, checks its SHA-256 and extracts it to
+    its folder, unless that is already done.
+    """
+    folder = settings["folder"]
+
+    if os.path.isdir(folder):
+        return
+
+    print("Downloading " + settings["url"], flush=True)
+
+    with urllib.request.urlopen(settings["url"], timeout=60) as response:
+        archive = response.read()
+
+    sha256 = hashlib.sha256(archive).hexdigest()
+
+    if sha256 != settings["sha256"]:
+        raise RuntimeError(
+            "%s has the SHA-256 %s, %s expects %s" % (
+                settings["url"], sha256, PORTAUDIO_CONFIG, settings["sha256"]))
+
+    parent = os.path.dirname(folder)
+    os.makedirs(parent, exist_ok=True)
+
+    # Renamed once whole, so a folder that is there is complete.
+    with tempfile.TemporaryDirectory(dir=parent) as temporary:
+        path = os.path.join(temporary, "portaudio.tgz")
+
+        with open(path, "wb") as fd:
+            fd.write(archive)
+
+        with tarfile.open(path) as tar:
+            # Pythons older than the extraction filters don't take one.
+            safe = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}
+            tar.extractall(temporary, **safe)
+
+        os.rename(os.path.join(temporary, settings["strip_prefix"]), folder)
+
+
+class BuildExtension(build_ext):
+    """Builds the module, compiling PortAudio's C sources into it first."""
+
+    def build_extension(self, ext):
+        settings = ext.portaudio
+
+        if settings:
+            fetch_portaudio(settings)
+            folder = settings["folder"]
+            msvc = self.compiler.compiler_type == "msvc"
+
+            # Not with the module's compile arguments, which are for C++.
+            ext.extra_objects = self.compiler.compile(
+                sorted(
+                    path
+                    for pattern in settings["sources"]
+                    for path in glob.glob(os.path.join(folder, pattern))),
+                output_dir=self.build_temp,
+                macros=[tuple(d.split("=", 1)) for d in settings["defines"]],
+                include_dirs=[
+                    os.path.join(folder, d) for d in settings["include_dirs"]],
+                # Its warnings are its own, and it goes in a shared library.
+                extra_postargs=["/w"] if msvc else ["-w", "-fPIC"])
+
+        super().build_extension(ext)
 
 
 def main():
@@ -167,7 +272,9 @@ def main():
 
     version_a, version_b, version_c, version = read_version()
 
-    write_nsound_h(version_a, version_b, version_c, version)
+    portaudio = portaudio_settings()
+
+    write_nsound_h(version_a, version_b, version_c, version, bool(portaudio))
 
     # Compile on every core, NSOUND_BUILD_JOBS sets the number.
     ParallelCompile("NSOUND_BUILD_JOBS", default=0).install()
@@ -184,23 +291,32 @@ def main():
 
     macros, libraries, extra_link_args = midi_api()
 
+    include_dirs = [GENERATED_INCLUDE_DIR, "src", RTMIDI_DIR]
+
+    if portaudio:
+        include_dirs.append(os.path.join(portaudio["folder"], "include"))
+        libraries = libraries + portaudio["libraries"]
+        for name in portaudio["frameworks"]:
+            extra_link_args += ["-framework", name]
+
     module = Pybind11Extension(
         "Nsound._Nsound",
-        sources(),
+        sources(bool(portaudio)),
         cxx_std=20,
-        include_dirs=[GENERATED_INCLUDE_DIR, "src", RTMIDI_DIR],
+        include_dirs=include_dirs,
         define_macros=macros,
         libraries=libraries,
         extra_compile_args=extra_compile_args,
         extra_link_args=extra_link_args,
     )
+    module.portaudio = portaudio
 
     setup(
         version=version,
         packages=["Nsound"],
         package_dir={"Nsound": "src/python/Nsound"},
         ext_modules=[module],
-        cmdclass={"build_ext": build_ext},
+        cmdclass={"build_ext": BuildExtension},
     )
 
 

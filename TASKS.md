@@ -22,7 +22,7 @@ Support midi keyboards / controllers
 Build or link with PortAudio for pip install
 --------------------------------------------
 
-[ ] Insure a python package build supports audio playback
+[x] Insure a python package build supports audio playback
 
 
 Doxygen bazel build

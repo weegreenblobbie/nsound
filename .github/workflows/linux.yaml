@@ -32,6 +32,10 @@ jobs:
       name: Install Python
       with:
         python-version: ${{ matrix.python }}
+    # ALSA, for audio playback and MIDI.
+    - name: Install dependencies
+      run: |
+        sudo apt-get update && sudo apt-get -y install libasound2-dev
     - name: Install nsound in a new venv and run the python tests
       run: python tools/test_pip_install.py
 
