@@ -1,0 +1,117 @@
+"""The Nsound user guide and reference, HTML pages built only when asked:
+
+    bazel build //docs:user_guide     # bazel-bin/docs/user_guide/
+    bazel build //docs:reference      # bazel-bin/docs/reference_*/html/
+
+On Linux the reference draws class diagrams with Graphviz, which must be
+installed, e.g. Debian's graphviz.
+"""
+
+load("@doxygen//:doxygen.bzl", "doxygen")
+load("@rules_python//python:defs.bzl", "py_binary")
+load("//:version.bzl", "NSOUND_VERSION")
+load("//docs:sphinx.bzl", "sphinx_html")
+
+# User guide -------------------------------------------------------------------
+
+# Runs Sphinx.  Its name is short: on Windows the compiled Python modules load
+# from folders named after it, close to Windows' 260 character path limit.
+py_binary(
+    name = "guide",
+    srcs = ["build_user_guide.py"],
+    main = "build_user_guide.py",
+    tags = ["manual"],
+    deps = [
+        "//src/python:Nsound",
+        "@nsound_pypi//matplotlib",
+        "@nsound_pypi//numpy",
+        "@nsound_pypi//pygame",
+        "@nsound_pypi//soundfile",
+        "@nsound_pypi//sphinx",
+    ],
+)
+
+sphinx_html(
+    name = "user_guide",
+    srcs = glob(["user_guide/**"]) + ["//src/examples:piano.py"],
+    builder = ":guide",
+    source = "docs/user_guide/source",
+    tags = ["manual"],
+)
+
+# Reference --------------------------------------------------------------------
+
+[
+    doxygen(
+        name = name,
+        srcs = [
+            "//src/Nsound:cc_sources",
+            "//src/bin:cc_sources",
+            "//src/examples:cc_sources",
+            "//src/test:cc_sources",
+        ],
+        outs = [name + "/html"],
+        doxyfile_prefix = name,
+        # Finds Graphviz's dot on the PATH.
+        use_default_shell_env = True,
+        tags = ["manual"],
+        # The project.
+        project_name = "Nsound",
+        project_number = NSOUND_VERSION,
+        strip_from_path = ["src"],
+        strip_from_inc_path = ["src"],
+        # What is read.  Bazel gives the sources as symbolic links.
+        file_patterns = [
+            "*.cc",
+            "*.h",
+        ],
+        recursive = True,
+        exclude_symlinks = False,
+        builtin_stl_support = True,
+        # What is shown.
+        extract_all = True,
+        extract_private = True,
+        extract_static = True,
+        extract_local_methods = True,
+        always_detailed_sec = True,
+        inline_inherited_memb = True,
+        case_sense_names = True,
+        sort_member_docs = False,
+        sort_by_scope_name = True,
+        generate_todolist = False,
+        generate_testlist = False,
+        generate_buglist = False,
+        generate_deprecatedlist = False,
+        source_browser = True,
+        inline_sources = True,
+        referenced_by_relation = True,
+        references_relation = True,
+        verbatim_headers = False,
+        # The pages.
+        generate_latex = False,
+        generate_treeview = False,
+        searchengine = False,
+        use_mathjax = True,
+        formula_fontsize = 16,
+        # The class diagrams.
+        have_dot = have_dot,
+        collaboration_graph = False,
+        group_graphs = False,
+        included_by_graph = False,
+        hide_undoc_relations = False,
+        dot_graph_max_nodes = 128,
+    )
+    for name, have_dot in [
+        ("reference_with_diagrams", True),
+        ("reference_without_diagrams", False),
+    ]
+]
+
+alias(
+    name = "reference",
+    actual = select({
+        "@platforms//os:linux": ":reference_with_diagrams",
+        "//conditions:default": ":reference_without_diagrams",
+    }),
+    tags = ["manual"],
+)

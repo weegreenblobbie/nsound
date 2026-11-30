@@ -34,7 +34,6 @@ sudo apt-get install texlive-latex-base texlive-fonts-recommended texlive-fonts-
 import datetime
 import os
 import sys
-import subprocess
 
 now = datetime.datetime.now
 
@@ -44,7 +43,6 @@ today = now()
 
 import matplotlib
 import matplotlib.sphinxext
-subprocess.check_output(["oggenc", "--version"])
 
 import Nsound
 
@@ -132,7 +130,7 @@ today = datetime.datetime.now().strftime('%B %d, %Y')
 # Plot directive configuration
 # ----------------------------
 
-plot_formats = [('png', 100), ('hires.png', 200), ('pdf', 50)]
+plot_formats = [('png', 100), ('hires.png', 200)]
 
 ################################################################################
 # Options for HTML output

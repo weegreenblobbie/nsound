@@ -1,6 +1,9 @@
 # The Python packages Bazel's Python uses: matplotlib for Plotter, numpy for
-# the Python tests, pygame for the bebot.py example.  requirements_lock.txt
-# pins them, see its first lines.
+# the Python tests, pygame for the bebot.py example, sphinx for the user guide
+# and soundfile for its audio samples.  requirements_lock.txt pins them, see its
+# first lines.
 numpy
 matplotlib
 pygame
+sphinx
+soundfile

@@ -31,6 +31,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         # clang's sanitizer runtimes (libclang_rt.asan, ubsan, ...)
         libclang-rt-19-dev \
         ccache pkg-config cmake ninja-build \
+        # Graphviz, for the class diagrams of //docs:reference
+        graphviz \
         # ALSA's headers, for the pip build's audio playback and MIDI input
         libasound2-dev \
         # coverage (gcov ships with gcc; llvm-cov/llvm-profdata with llvm)

@@ -26,6 +26,16 @@ portaudio_repository(
 # Test-only dependencies.
 bazel_dep(name = "catch2", version = "3.15.1", dev_dependency = True)
 
+# Doxygen, which Bazel downloads, for the reference, //docs:reference.
+bazel_dep(name = "rules_doxygen", version = "2.7.0", dev_dependency = True)
+
+doxygen = use_extension(
+    "@rules_doxygen//:extensions.bzl",
+    "doxygen_extension",
+    dev_dependency = True,
+)
+use_repo(doxygen, "doxygen")
+
 # The Python module: a hermetic Python and pybind11.
 bazel_dep(name = "rules_python", version = "2.5.1")
 bazel_dep(name = "pybind11_bazel", version = "3.0.3")
@@ -37,7 +47,7 @@ python.toolchain(
 )
 
 # Python packages from PyPI: matplotlib, which Plotter imports in C++
-# programs, and numpy for the Python tests.
+# programs, numpy for the Python tests, and what the user guide builds with.
 pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
 pip.parse(
     hub_name = "nsound_pypi",

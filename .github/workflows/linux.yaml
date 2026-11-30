@@ -67,6 +67,28 @@ jobs:
     - name: Run unit tests
       run: bazel test --config=${{ matrix.compiler }} //...
 
+  docs:
+
+    name: bazel / docs
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v7
+      name: Checkout source
+    # Graphviz draws the reference's class diagrams.
+    - name: Install dependencies
+      run: |
+        sudo apt-get update && sudo apt-get -y install graphviz libomp-dev
+    - uses: bazel-contrib/setup-bazel@0.19.1
+      name: Setup Bazel
+      with:
+        bazelisk-cache: true
+        disk-cache: linux-docs
+        repository-cache: true
+    - name: Build the user guide and the reference
+      run: bazel build //docs:user_guide //docs:reference
+
   coverage:
 
     name: bazel / coverage

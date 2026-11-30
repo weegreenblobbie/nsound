@@ -55,3 +55,22 @@ jobs:
       run: bazel build //...
     - name: Run unit tests
       run: bazel test //...
+
+  docs:
+
+    name: bazel / docs
+
+    runs-on: windows-latest
+
+    steps:
+    - uses: actions/checkout@v7
+      name: Checkout source
+    - uses: bazel-contrib/setup-bazel@0.19.1
+      name: Setup Bazel
+      with:
+        bazelisk-cache: true
+        disk-cache: windows-docs
+        repository-cache: true
+    # The reference has no class diagrams on Windows.
+    - name: Build the user guide and the reference
+      run: bazel build //docs:user_guide //docs:reference

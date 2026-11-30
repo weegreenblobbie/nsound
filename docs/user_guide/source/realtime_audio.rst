@@ -220,8 +220,9 @@ A simple piano with the following options:
 .. pyexec::
 
     import subprocess
+    import sys
 
-    cmd = ["python", "../../src/examples/piano.py", "--help"]
+    cmd = [sys.executable, "../../src/examples/piano.py", "--help"]
 
     output = subprocess.check_output(cmd).decode("ascii").split('\n')
 
