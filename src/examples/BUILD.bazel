@@ -125,5 +125,11 @@ py_library(
     ],
 )
 
-# For //src/test:py_test_no_manual_memory.
+# For //src/test:py_test_no_manual_memory and //docs:reference.
 cc_sources()
+
+# The user guide shows its options.
+exports_files(
+    ["piano.py"],
+    visibility = ["//docs:__pkg__"],
+)

@@ -176,5 +176,5 @@ cc_library(
     ],
 )
 
-# For //src/test:py_test_no_manual_memory.
+# For //src/test:py_test_no_manual_memory and //docs:reference.
 cc_sources()

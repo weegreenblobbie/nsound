@@ -202,5 +202,5 @@ cc_library(
     for test in glob(["test_*.py"])
 ]
 
-# For //src/test:py_test_no_manual_memory.
+# For //src/test:py_test_no_manual_memory and //docs:reference.
 cc_sources()

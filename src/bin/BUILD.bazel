@@ -16,5 +16,5 @@ load("@rules_cc//cc:defs.bzl", "cc_binary")
     ]
 ]
 
-# For //src/test:py_test_no_manual_memory.
+# For //src/test:py_test_no_manual_memory and //docs:reference.
 cc_sources()

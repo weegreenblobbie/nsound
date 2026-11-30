@@ -169,7 +169,27 @@ Target                            Description
 ``//src/examples:*``              Examples, e.g.
                                   ``bazel run //src/examples:mynameis``,
                                   their .wav files are in src/examples
+``//docs:user_guide``             The user guide, HTML pages
+``//docs:reference``              The C++ reference, HTML pages
 ================================  ==========================================
+
+The documentation
+~~~~~~~~~~~~~~~~~
+
+The two documentation targets are built only when named, ``bazel build //...``
+leaves them out:
+
+.. code-block:: bash
+
+    bazel build //docs:user_guide       # bazel-bin/docs/user_guide/
+    bazel build //docs:reference        # bazel-bin/docs/reference_*/html/
+
+The user guide is made with Sphinx, which runs the guide's code, so its plots
+and audio samples come from this Nsound.  Any Sphinx warning fails the build.
+The reference is made with Doxygen, which Bazel downloads, and prints its
+warnings without failing.  On Linux it draws class diagrams with Graphviz,
+which must be installed, e.g. Debian's ``graphviz``.  Both are built on Linux and
+Windows, they aren't tried on macOS.
 
 Optional features are set with flags:
 

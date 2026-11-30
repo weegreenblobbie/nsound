@@ -1,4 +1,4 @@
-"""cc_sources: a package's C and C++ files, for tests that read them."""
+"""cc_sources: a package's C and C++ files, for tests and docs that read them."""
 
 def cc_sources():
     """Declares :cc_sources, the C and C++ files in and under the package."""
@@ -11,5 +11,8 @@ def cc_sources():
             ],
             allow_empty = True,
         ),
-        visibility = ["//src/test:__pkg__"],
+        visibility = [
+            "//docs:__pkg__",
+            "//src/test:__pkg__",
+        ],
     )
